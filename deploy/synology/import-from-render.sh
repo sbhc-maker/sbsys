@@ -16,8 +16,17 @@ case "$SOURCE_DATABASE_URL" in
 esac
 # DB 연결 정보나 실행 명령을 로그에 출력하지 않습니다. set -x를 사용하지 마세요.
 case "$SOURCE_DATABASE_URL" in *\?*) SEP='&';; *) SEP='?';; esac
-SOURCE_DATABASE_URL="${SOURCE_DATABASE_URL}${SEP}sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt"
+SOURCE_DATABASE_URL="${SOURCE_DATABASE_URL}${SEP}sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt&connect_timeout=15"
 export SB_SOURCE_DATABASE_URL="$SOURCE_DATABASE_URL"
+
+# 동일 NAS에서 이 스크립트가 중복 실행되지 않도록 원자적으로 잠급니다.
+LOCK_DIR="$TASK_DIR/.migration-running"
+if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+  printf '%s\n' '중단: 다른 이전 작업이 실행 중이거나 잠금이 남아 있습니다. 추가 실행하지 말고 기존 작업 상태부터 확인하세요.'; exit 1
+fi
+trap 'rmdir "$LOCK_DIR" 2>/dev/null || :' EXIT
+trap 'exit 130' INT
+trap 'exit 143' HUP TERM
 
 # NAS DB가 실제 접속되는지와 대상 테이블이 비어 있는지부터 확인합니다.
 if ! EXISTS=$("$DOCKER" exec "$CONTAINER" sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT CASE WHEN to_regclass('\''public.sb_settings'\'') IS NULL THEN 0 ELSE 1 END"' 2>/dev/null); then
