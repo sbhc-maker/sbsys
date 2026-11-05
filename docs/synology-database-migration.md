@@ -2,7 +2,27 @@
 
 작성일: 2026-11-05 (한국시간)
 
-현재 상태: 이전 준비. NAS 사양·접속·연결 경로 확인 전이며 실제 DB 생성·백업·복원·Render 전환은 아직 수행하지 않았다.
+현재 상태: 사용자 제공 NAS 모델·DSM·Container Manager 설치 여부를 확인했다. 접속 권한·연결 경로·원본 DB 버전 확인과 실제 DB 생성·백업·복원·Render 전환은 아직 수행하지 않았다.
+
+## 확인된 NAS 정보와 다음 설치 단계
+
+사용자가 제공한 정보:
+
+- 모델: **DS124**
+- DSM: **7.4.1-90080 Update 1**
+- Container Manager: **설치 완료**
+
+패키지 설치·실행과 실제 PostgreSQL 컨테이너 구동은 이 환경에서 직접 확인하지 않았다. NAS ARM 환경에 맞는 공식 PostgreSQL 이미지를 사용하며 `linux/amd64` 플랫폼을 강제 지정하지 않는다.
+
+설치 준비:
+
+1. File Station에서 `docker` 공유 폴더를 확인한다. 없으면 제어판 → 공유 폴더에서 전용 공유 폴더를 만든다.
+2. 그 아래 `sb-settings` 폴더를 만든다. 예시 경로는 `/volume1/docker/sb-settings`이며 실제 볼륨 이름을 확인한다.
+3. Container Manager에 **프로젝트** 메뉴와 **생성** 기능이 있는지 확인한다.
+4. 원본 Render DB의 PostgreSQL 버전을 확인한 뒤 `.env`의 이미지 버전을 확정한다. 현재 예시 17을 확인 없이 사용하지 않는다.
+5. 비밀번호 파일·Compose 파일을 준비한 후 프로젝트를 생성한다. 비밀값은 채팅에 보내지 않는다.
+
+DS124용 초기 설정은 `max_connections=20`, `shared_buffers=32MB`, `work_mem=2MB`, `maintenance_work_mem=32MB`다. 현재 앱의 DB 풀 최대 5개 연결과 소규모 공유 설정 저장을 기준으로 한 초기값이며, 실제 메모리 사용량은 NAS에서 확인한다. Container Manager 설정 파일의 문법만 검사했으며 ARM NAS에서의 실행 검증은 아직 하지 않았다.
 
 ## 이전 대상과 유지할 것
 
@@ -137,7 +157,7 @@ NAS 장애·전원 차단·회사 인터넷 장애 시 Render 사이트가 DB �
 
 | 항목 | 상태 |
 |---|---|
-| NAS 모델·DSM·Container Manager 확인 | 대기 |
+| NAS 모델·DSM·Container Manager 확인 | DS124 / DSM 7.4.1-90080 Update 1 / 설치 완료 — 사용자 확인 |
 | 원본 DB 상태·버전 확인 | 대기 |
 | NAS DB 설치 템플릿 | 작성 |
 | Render→NAS 연결 경로 | 미구성 |

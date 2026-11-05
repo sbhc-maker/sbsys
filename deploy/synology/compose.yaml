@@ -4,6 +4,17 @@ services:
     image: ${POSTGRES_IMAGE:?원본 PostgreSQL 버전을 확인하고 .env의 POSTGRES_IMAGE를 설정하세요}
     container_name: sb-settings-postgres
     restart: unless-stopped
+    # DS124의 소규모 설정 DB용 메모리·동시 접속 설정.
+    command:
+      - postgres
+      - -c
+      - max_connections=20
+      - -c
+      - shared_buffers=32MB
+      - -c
+      - work_mem=2MB
+      - -c
+      - maintenance_work_mem=32MB
     environment:
       POSTGRES_DB: sb_settings
       POSTGRES_USER: sb_settings
