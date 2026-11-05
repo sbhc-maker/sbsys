@@ -280,3 +280,13 @@ SSH 로그인이 확인되지 않아, NAS의 DSM 관리자 화면에서 일회�
 `scripts/check-nas-db.mjs`는 실제 Render 실행 환경에서 NAS 접속을 시험하기 위한 읽기 전용 도구다. 현재 `DATABASE_URL`은 원본에 유지하고 별도 `NAS_DATABASE_URL`로 새 접속값을 제공한다. 현재 앱 암호화 키로 양쪽 설정의 복호화·revision·암호화 지문 일치를 확인한다. 대상 호스트/포트/계정/DB와 `sslmode=verify-full`을 검사하고 TLS 소켓의 인증 여부와 `pg_stat_ssl`을 확인한다. SQL은 SELECT만 실행하며 DB 생성·마이그레이션·쓰기·운영 연결 전환은 하지 않는다. 비밀번호·API 값·복호화 내용을 출력하지 않는다. 원본이 복원 시점보다 바뀌면 SOURCE_NAS_MISMATCH로 보고한다.
 
 실제 사용 전 이 스크립트를 Render 배포 소스에 반영해야 한다. 아직 배포하거나 NAS 접속값을 등록하지 않았다. 사전검증 도구 결과가 READY여도 최종 전환까지 설정 수정을 멈춰야 하며, 준비된 cert 사본의 자동 갱신 절차도 운영 완료 전에 설정한다.
+
+## NAS 방화벽·공유기 적용 보고와 Render 사전검증 준비
+
+사용자는 NAS 방화벽의 두 Render CIDR 허용 규칙을 모두 거부 규칙 위에 추가하고, 공유기에 TCP 5433 → NAS `192.168.0.71:5433` 전달을 완료했다고 보고했다. 실제 Render에서의 접속은 아직 확인 전이다.
+
+`create-nas-url.sh`는 기존 NAS 비밀번호 파일에서 비밀번호를 읽어 URI 인코딩한 뒤 `nas-database-url.txt`에 저장한다. 소유자만 읽도록 0600으로 생성하고 원래 비밀번호 파일 소유자에게 소유권을 맞춘다. URL·비밀번호는 작업 출력에 표시하지 않는다. 실제 NAS URL 파일·TLS 개인키 폴더·사본 백업은 Git에서 제외했다.
+
+사전검증 절차: 검증 도구 소스 배포 → NAS에서 접속 주소 파일 생성 → 현재 Render Web Service에 `NAS_DATABASE_URL`만 추가 → Start Command를 임시로 `node scripts/check-nas-db.mjs; npm start`로 설정 → 런타임 로그의 `NAS_DB_CHECK` 결과 확인. 세미콜론을 사용해 검사가 실패하더라도 기존 DATABASE_URL로 웹서비스를 시작한다. 기존 DATABASE_URL·암호화 키·공용 비밀번호 해시는 유지한다. 이 절차는 배포 재시작을 수반하며 새 서비스 기동 여부를 확인해야 한다. 원격 DB 검증을 빌드 서버에서 실행하지 않는다. 빌드 서버 송신 주소는 런타임과 다를 수 있다.
+
+READY이고 원본/대상 revision·지문·복호화 설정이 일치하는 경우에만 운영 전환한다. 최종 전환까지 공유 설정 수정을 멈춘다. 검증 후 Start Command는 npm start로 복구하고 NAS_DATABASE_URL은 정리한다. 노출됐던 기존 Render DB 비밀번호는 기존 DB를 유지하는 동안 교체하고 관련 연결값을 동기화해야 한다. 원본 DB를 삭제하는 작업은 별도 검증과 보관 정책 확인 후 진행한다.

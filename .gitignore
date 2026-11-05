@@ -12,3 +12,9 @@ node_modules/
 /deploy/synology/postgres_password.txt
 /deploy/synology/source-db.env
 *.backup
+/deploy/synology/tls/
+/deploy/synology/tls-backup-*/
+/deploy/synology/.tls-prepare.*/
+/deploy/synology/.migration-running/
+/deploy/synology/nas-database-url.txt
+/deploy/synology/.nas-url.*
