@@ -1,0 +1,43 @@
+#!/bin/sh
+# DSM root 일회성 작업. NAS 웹 인증서는 변경하지 않고 DB용 사본만 준비합니다.
+set -eu
+umask 077
+DOMAIN='sbbio1.myds.me'
+TASK_DIR=${TASK_DIR:-/volume1/docker/sb-settings}
+ARCHIVE=${NAS_CERT_ARCHIVE:-/usr/syno/etc/certificate/_archive}
+CONTAINER='sb-settings-postgres'
+DOCKER=${DOCKER:-/usr/local/bin/docker}
+if [ ! -x "$DOCKER" ]; then DOCKER='/var/packages/ContainerManager/target/usr/bin/docker'; fi
+if [ ! -x "$DOCKER" ]; then printf '%s\n' 'Docker 실행 파일을 찾을 수 없습니다.'; exit 1; fi
+CERT_DIR=''
+for CERT in "$ARCHIVE"/*/cert.pem; do
+  [ -f "$CERT" ] || continue
+  if openssl x509 -in "$CERT" -noout -checkhost "$DOMAIN" >/dev/null 2>&1 && openssl x509 -in "$CERT" -noout -checkend 0 >/dev/null 2>&1; then
+    CANDIDATE=${CERT%/cert.pem}
+    if [ -f "$CANDIDATE/fullchain.pem" ] && [ -f "$CANDIDATE/privkey.pem" ]; then CERT_DIR=$CANDIDATE; break; fi
+  fi
+done
+if [ -z "$CERT_DIR" ]; then printf '%s\n' '중단: 해당 도메인의 유효한 인증서·전체 체인·개인키를 찾지 못했습니다.'; exit 1; fi
+if [ -e "$TASK_DIR/tls" ]; then printf '%s\n' '중단: DB용 tls 폴더가 이미 있습니다. 기존 인증서를 덮어쓰지 않았습니다.'; exit 1; fi
+TEMP_DIR=$(mktemp -d "$TASK_DIR/.tls-prepare.XXXXXX")
+trap 'rm -rf "$TEMP_DIR"' EXIT
+# 파일 내용을 출력하지 않고 인증서와 키가 일치하는지 확인합니다.
+openssl x509 -in "$CERT_DIR/fullchain.pem" -noout -checkhost "$DOMAIN" >/dev/null
+openssl x509 -in "$CERT_DIR/fullchain.pem" -noout -checkend 0 >/dev/null
+openssl x509 -in "$CERT_DIR/fullchain.pem" -pubkey -noout > "$TEMP_DIR/cert-public.pem"
+openssl pkey -in "$CERT_DIR/privkey.pem" -pubout > "$TEMP_DIR/key-public.pem"
+if ! cmp -s "$TEMP_DIR/cert-public.pem" "$TEMP_DIR/key-public.pem"; then printf '%s\n' '중단: 인증서와 개인키가 일치하지 않습니다.'; exit 1; fi
+PG_UID=$("$DOCKER" exec "$CONTAINER" id -u postgres)
+PG_GID=$("$DOCKER" exec "$CONTAINER" id -g postgres)
+case "$PG_UID" in ''|*[!0-9]*) printf '%s\n' '오류: PostgreSQL 실행 계정 확인 실패'; exit 1;; esac
+case "$PG_GID" in ''|*[!0-9]*) printf '%s\n' '오류: PostgreSQL 실행 그룹 확인 실패'; exit 1;; esac
+mkdir "$TEMP_DIR/tls"
+cp "$CERT_DIR/fullchain.pem" "$TEMP_DIR/tls/server.crt"
+cp "$CERT_DIR/privkey.pem" "$TEMP_DIR/tls/server.key"
+chmod 700 "$TEMP_DIR/tls"
+chmod 600 "$TEMP_DIR/tls/server.key"
+chmod 644 "$TEMP_DIR/tls/server.crt"
+chown "$PG_UID:$PG_GID" "$TEMP_DIR/tls" "$TEMP_DIR/tls/server.key" "$TEMP_DIR/tls/server.crt"
+mv "$TEMP_DIR/tls" "$TASK_DIR/tls"
+printf '%s\n' 'DB용 TLS 인증서 사본 준비 완료. DB 재시작·공유기 포트 개방·Render 주소 변경은 하지 않았습니다.'
+openssl x509 -in "$TASK_DIR/tls/server.crt" -noout -subject -issuer -dates
