@@ -1,0 +1,146 @@
+# Render PostgreSQL → Synology NAS 이전 작업서
+
+작성일: 2026-11-05 (한국시간)
+
+현재 상태: 이전 준비. NAS 사양·접속·연결 경로 확인 전이며 실제 DB 생성·백업·복원·Render 전환은 아직 수행하지 않았다.
+
+## 이전 대상과 유지할 것
+
+- 이전 대상: `sb_settings` 테이블의 API 설정·코드표·ERP 매핑·수정 시각·IP·revision. 페이로드는 암호화된 그대로 옮긴다.
+- 유지: Render 웹서비스, GitHub 저장소, 도메인, 기존 `SETTINGS_ENCRYPTION_KEY`, `WORKSPACE_PASSWORD_HASH`.
+- 별도 보관: 주문 조회 데이터·재고·엑셀·조회 기간은 현재 브라우저에 저장한다. DB 복원만으로 다른 브라우저로 옮겨지지 않는다.
+- NAS로 DB를 옮겨도 현재 앱의 단일 서버 SSE 변경 알림은 그대로 사용한다.
+
+## 먼저 확인할 정보
+
+1. NAS 모델·CPU·메모리·DSM 버전·Container Manager 지원 및 설치 여부.
+2. NAS 관리자 접근, 공유기/방화벽 변경 권한, 회사 네트워크 구성.
+3. 현재 원본 DB가 살아 있는지, PostgreSQL 메이저 버전, 백업 가능 여부.
+4. 기존 암호화 키와 비밀번호 해시의 별도 보관 여부. 키를 채팅·GitHub에 올리지 않는다.
+5. 웹은 Render에 유지할지. 기본 계획은 Render 유지다.
+
+현재 앱에 등록된 비밀값이나 운영 DB 접근 권한을 개발 환경이 가지고 있다고 가정하지 않는다.
+
+## 연결 경로를 먼저 결정
+
+`deploy/synology/compose.yaml`은 NAS 로컬 `127.0.0.1:5433`에만 DB를 연다. 따라서 이 파일만 설치해서는 Render가 NAS DB에 연결할 수 없다. Render에서 `localhost`, `192.168.*`, `10.*` 또는 NAS QuickConnect 웹 주소를 DB 주소로 넣어도 연결되지 않는다.
+
+실제 연결은 아래 중 확인된 경로로 구성한다.
+
+- **사설 연결:** Render 실행 환경에서도 사용할 수 있는 VPN/터널 경로를 구성한다. NAS에 Tailscale만 설치했다고 Render가 자동으로 그 네트워크에 들어오는 것은 아니다. Render 측 클라이언트·프록시 및 재시작 시 연결 유지까지 확인한다.
+- **외부 PostgreSQL 연결:** 도메인·PostgreSQL TLS·인증서 호스트명 검증을 구성하고 Render의 확인된 송신 주소만 NAS 방화벽과 `pg_hba.conf`에서 허용한다. 이 경우 전용 DB 설정·인증서 마운트·포트 바인딩 수정이 추가로 필요하며 현재 템플릿은 이 구성을 구현하지 않는다. TLS 검증을 끄지 않는다.
+- **웹과 DB 모두 NAS:** 별도 선택지다. DB는 Docker 내부 네트워크에 두고 웹에만 HTTPS 리버스 프록시를 둔다. 이 방식은 DB만 이전하는 것보다 작업 범위가 크므로 현재 기본 계획에 포함하지 않는다.
+
+연결 경로가 준비되기 전에는 Render `DATABASE_URL`을 바꾸지 않는다.
+
+## 1. 원본 확인·백업 준비
+
+- 기존 사이트가 정상인지 확인하고 코드표·매핑의 마지막 수정 시각을 기록한다.
+- 원본 DB의 `SHOW server_version;` 결과를 확인한다. 최초 이전에서는 NAS PostgreSQL을 같은 메이저 버전으로 맞춰 이전과 업그레이드를 분리한다.
+- 원본보다 오래된 `pg_dump`로 백업하지 않는다. 아래 명령의 `postgres:17-bookworm`은 **원본이 17일 때의 예시**다. 실제 원본 버전에 맞춰 이미지와 클라이언트를 확정한다.
+- 무료 원본 DB가 이미 만료됐다면 새 DB 생성만으로 기존 설정이 복구되지 않는다. 남아 있는 백업·기존 서비스 접근 가능 여부를 먼저 확인한다.
+- 설정 변경을 잠시 중단하고 최종 백업부터 복원·전환 검증까지 수정하지 않는다. 현재 앱에 쓰기 차단 유지보수 모드는 없으므로 사용자에게 작업 중단을 안내한다.
+
+## 2. NAS DB 생성 — Container Manager 지원 모델에 한함
+
+NAS 전용 공유 폴더의 예: `/volume1/docker/sb-settings`. 실제 볼륨 번호·공유 폴더 권한은 NAS에서 확인한다.
+
+해당 폴더에 `deploy/synology/compose.yaml`과 `.env.example`을 배치한다. `.env.example`을 `.env`로 복사한 뒤 확인한 PostgreSQL 이미지 버전을 입력한다. `postgres_password.txt`에는 새 NAS DB용 강한 비밀번호만 저장하고 관리자만 읽도록 제한한다. 이는 기존 API 설정 비밀번호와 별개다.
+
+SSH 터미널 사용 시 예시:
+
+```sh
+mkdir -p backups
+umask 077
+openssl rand -base64 36 > postgres_password.txt
+chmod 600 postgres_password.txt
+```
+
+Container Manager → 프로젝트 → 생성에서 프로젝트 경로와 Compose 파일을 지정해 시작한다. DB 비밀번호 파일도 같은 프로젝트 경로에 있어야 한다. Container Manager 메뉴와 권한 설정은 DSM 버전에 따라 다를 수 있다.
+
+`postgres-data`는 영구 데이터 폴더다. 컨테이너를 지워도 이 폴더를 삭제하지 않는다. 데이터 폴더를 유지한 채 비밀번호 파일만 바꿔도 기존 DB 비밀번호는 바뀌지 않는다. 운영 비밀번호 변경은 PostgreSQL에서 별도로 수행해야 한다.
+
+## 3. 원본 DB 백업
+
+NAS에서 원본 DB로 연결할 수 있을 때의 예시다. Render 외부 연결 주소를 사용하며 내부 전용 주소는 NAS에서 접근할 수 없다.
+
+비밀 파일 `source-db.env`에 원본 DB 접속값을 기록한다. 키 목록:
+
+```text
+PGHOST=원본 외부 호스트
+PGPORT=5432
+PGDATABASE=원본 DB명
+PGUSER=원본 사용자
+PGPASSWORD=원본 비밀번호
+PGSSLMODE=verify-full
+```
+
+제공자 인증서에 맞는 `PGSSLROOTCERT`도 설정한다. 해당 libpq 버전이 지원하면 시스템 인증서 저장소를 사용할 수 있다. 자체 CA가 필요하면 파일을 읽기 전용으로 마운트하고 컨테이너 경로를 지정한다. 이 파일은 예시 접속값을 실제 값으로 바꾼 후 관리자 전용 읽기 권한으로 저장한다. Git에는 추가하지 않는다.
+
+PostgreSQL 17 원본 기준 예시:
+
+```sh
+chmod 600 source-db.env
+docker run --rm --env-file ./source-db.env --volume "$PWD/backups:/backups" postgres:17-bookworm pg_dump --format=custom --no-owner --no-acl --file=/backups/sb-settings.dump
+```
+
+백업 도구 종료 코드가 0인지 확인한다. `pg_restore --list`로 백업 목록에 `sb_settings`와 데이터 항목이 있는지 확인한다. 같은 암호화 키를 별도로 보관해야 실제 API 설정을 복호화할 수 있다.
+
+## 4. 비어 있는 NAS DB에 복원
+
+NAS DB를 아직 앱에 연결하지 않은 상태에서 복원한다. 새 DB에 `sb_settings` 테이블이 이미 생겼다면 원인을 확인하고 별도 빈 DB를 사용한다. 운영 테이블을 `--clean`으로 덮어쓰지 않는다.
+
+Compose 프로젝트 경로에서:
+
+```sh
+docker compose exec -T postgres sh -c 'export PGPASSWORD="$(cat "$POSTGRES_PASSWORD_FILE")"; exec pg_restore --host=127.0.0.1 --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" --exit-on-error --single-transaction --no-owner --no-acl' < backups/sb-settings.dump
+```
+
+원본과 복원본에 다음 읽기 전용 SQL을 실행해 비교한다. 암호화된 본문이나 복호화된 API 키는 출력하지 않는다.
+
+```sql
+SELECT id, revision, updated_at, updated_by_ip,
+       md5(encrypted_payload::text) AS payload_fingerprint
+FROM sb_settings
+ORDER BY id;
+```
+
+행 수·revision·수정 정보·암호화 페이로드 지문이 같은지 확인한다. 복원 직후까지 앱이 쓰지 않았다면 같아야 한다. 이후 정상 수정 시 지문과 revision은 바뀐다.
+
+## 5. Render에서 연결 시험 후 전환
+
+NAS가 아니라 **Render 실행 환경에서** 새 DB 호스트·포트에 접속 가능한지 확인한다. DNS·TCP·TLS·DB 인증을 통과하고 위 읽기 전용 SQL 결과를 확인한 다음 전환한다.
+
+- 기존 `DATABASE_URL`은 원복용으로 보관한다.
+- `DATABASE_URL`을 확인한 NAS 연결 주소로 변경한다. 비밀번호에 URI 특수문자가 있으면 적절히 인코딩한다.
+- `SETTINGS_ENCRYPTION_KEY`와 `WORKSPACE_PASSWORD_HASH`는 기존 값 그대로 둔다.
+- Render를 재배포하고 `/api/settings/status`의 DB 모드와 실제 설정 조회·복호화를 확인한다. 단순 HTTP 200만으로 DB 조회 성공이라고 판단하지 않는다.
+- 코드표·ERP 매핑의 실제 값, API 설정 잠금 해제, 쿠팡·네이버 연결을 확인한다.
+- 테스트용 코드표 값을 한 번 수정한 뒤 다른 브라우저에서 자동 반영되는지 확인하고 원래 값으로 되돌린다.
+- 웹·DB를 재시작해도 데이터가 남는지 확인한다. 초기 점검이 끝나기 전에는 기존 DB를 삭제하지 않는다.
+
+## 6. 문제 발생 시 원복
+
+새 DB에서 아무도 수정하지 않았다면 Render `DATABASE_URL`을 기존 값으로 되돌려 재배포한다. 새 DB에서 수정이 발생했다면 두 DB가 달라지므로 단순히 되돌리기 전에 NAS DB도 백업하고 변경분을 확인한다. 검증되지 않은 상태에서 양쪽 DB를 번갈아 운영하지 않는다.
+
+NAS 장애·전원 차단·회사 인터넷 장애 시 Render 사이트가 DB 설정을 불러오지 못할 수 있다. 앱은 DB 오류 시 브라우저 저장 모드로 자동 전환하지 않는다.
+
+## 7. 이전 후 백업
+
+- NAS 데이터 폴더와 별개로 PostgreSQL 논리 백업을 주기적으로 만든다.
+- 백업은 NAS 외부에도 한 부 보관한다. RAID나 같은 NAS의 파일 복사만으로 외부 백업을 대신하지 않는다.
+- 실행 중인 PostgreSQL 데이터 폴더를 임의로 복사한 파일을 유일한 백업으로 사용하지 않는다.
+- 암호화 키와 비밀번호 해시도 회사 비밀관리 수단에 보관한다.
+- DSM 작업 스케줄러·Hyper Backup 대상, 보관 주기와 실제 복원 검사는 NAS 사양·운영 조건 확인 후 설정한다.
+
+## 작업 상태 기록
+
+| 항목 | 상태 |
+|---|---|
+| NAS 모델·DSM·Container Manager 확인 | 대기 |
+| 원본 DB 상태·버전 확인 | 대기 |
+| NAS DB 설치 템플릿 | 작성 |
+| Render→NAS 연결 경로 | 미구성 |
+| 실제 백업·복원·지문 비교 | 미실행 |
+| Render 환경변수 변경·운영 전환 | 미실행 |
+| 양쪽 브라우저·API·재시작 검증 | 미실행 |

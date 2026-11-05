@@ -95,3 +95,7 @@ AFS0000은 ERP 출고 시 AFS0031·AFS0032·AFS0033·AFS0034 네 실품목으로
 ### API 연동 개발 기록
 
 [API 연동 개발·장애 검토 기록](docs/api-integration-development-log.md)에 조회 개선 과정, 로켓그로스 종료일 누락 의심 사례, 실제 응답 대조, 테스트와 미확정 사항을 정리했습니다.
+
+### Synology NAS DB 이전
+
+[Synology 데이터베이스 이전 작업서](docs/synology-database-migration.md)와 [NAS PostgreSQL 설치 템플릿](deploy/synology/compose.yaml)을 준비했습니다. NAS 로컬 접속 전용 구성으로, Render에서의 연결 경로 확인 후 실제 이전을 진행합니다.

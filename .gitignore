@@ -5,3 +5,10 @@ node_modules/
 .env.*
 !.env.example
 *.dump
+
+# Synology database runtime files and backups
+/deploy/synology/postgres-data/
+/deploy/synology/backups/
+/deploy/synology/postgres_password.txt
+/deploy/synology/source-db.env
+*.backup
