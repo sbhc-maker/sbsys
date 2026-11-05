@@ -23,15 +23,13 @@ for CERT in "$ARCHIVE"/*/cert.pem; do
   fi
 done
 if [ -z "$CERT_DIR" ]; then printf '%s\n' '중단: 해당 도메인의 유효한 인증서·전체 체인·개인키를 찾지 못했습니다.'; exit 1; fi
-if [ -e "$TASK_DIR/pg_hba.conf" ]; then printf '%s\n' '중단: pg_hba.conf가 이미 있습니다. 기존 접근 규칙을 덮어쓰지 않았습니다.'; exit 1; fi
-if [ -e "$TASK_DIR/tls" ]; then printf '%s\n' '중단: DB용 tls 폴더가 이미 있습니다. 기존 인증서를 덮어쓰지 않았습니다.'; exit 1; fi
 TEMP_DIR=$(mktemp -d "$TASK_DIR/.tls-prepare.XXXXXX")
 trap 'rm -rf "$TEMP_DIR"' EXIT
 # 파일 내용을 출력하지 않고 인증서와 키가 일치하는지 확인합니다.
 if ! cert_matches_host "$CERT_DIR/fullchain.pem"; then printf '%s\n' '중단: 전체 인증서 체인의 호스트 이름이 일치하지 않습니다.'; exit 1; fi
 openssl x509 -in "$CERT_DIR/fullchain.pem" -noout -checkend 0 >/dev/null
 openssl x509 -in "$CERT_DIR/fullchain.pem" -pubkey -noout > "$TEMP_DIR/cert-public.pem"
-openssl pkey -in "$CERT_DIR/privkey.pem" -pubout > "$TEMP_DIR/key-public.pem"
+openssl pkey -passin pass: -in "$CERT_DIR/privkey.pem" -pubout > "$TEMP_DIR/key-public.pem"
 if ! cmp -s "$TEMP_DIR/cert-public.pem" "$TEMP_DIR/key-public.pem"; then printf '%s\n' '중단: 인증서와 개인키가 일치하지 않습니다.'; exit 1; fi
 PG_UID=$("$DOCKER" exec "$CONTAINER" id -u postgres)
 PG_GID=$("$DOCKER" exec "$CONTAINER" id -g postgres)
@@ -54,8 +52,28 @@ host    all           all          0.0.0.0/0            reject
 host    all           all          ::/0                 reject
 HBA
 chmod 644 "$TEMP_DIR/pg_hba.conf"
-mv "$TEMP_DIR/pg_hba.conf" "$TASK_DIR/pg_hba.conf"
-mv "$TEMP_DIR/tls" "$TASK_DIR/tls"
+if [ -e "$TASK_DIR/pg_hba.conf" ] && ! cmp -s "$TEMP_DIR/pg_hba.conf" "$TASK_DIR/pg_hba.conf"; then
+  printf '%s\n' '중단: 기존 pg_hba.conf가 준비한 Render 접근 규칙과 다릅니다. 기존 규칙은 변경하지 않았습니다.'; exit 1
+fi
+if [ -e "$TASK_DIR/tls" ] && [ ! -d "$TASK_DIR/tls" ]; then printf '%s\n' '중단: tls 경로가 디렉터리가 아닙니다.'; exit 1; fi
+if [ -L "$TASK_DIR/tls" ]; then printf '%s\n' '중단: tls 경로가 심볼릭 링크입니다.'; exit 1; fi
+if cmp -s "$TEMP_DIR/tls/server.crt" "$TASK_DIR/tls/server.crt" && cmp -s "$TEMP_DIR/tls/server.key" "$TASK_DIR/tls/server.key" && cmp -s "$TEMP_DIR/pg_hba.conf" "$TASK_DIR/pg_hba.conf"; then
+  printf '%s\n' '동일한 올바른 인증서와 접근 규칙이 이미 준비돼 있습니다. 변경하지 않았습니다.'
+  openssl x509 -in "$TASK_DIR/tls/server.crt" -noout -subject -issuer -dates -ext subjectAltName
+  exit 0
+fi
+# 아직 TLS 설정을 적용하지 않은 준비 단계에서만 기존 사본을 교체합니다.
+PG_SSL=$("$DOCKER" exec "$CONTAINER" sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SHOW ssl"')
+if [ "$PG_SSL" != 'off' ]; then printf '%s\n' '중단: DB TLS가 이미 켜져 있습니다. 실행 중인 인증서는 별도 갱신 절차로 교체해야 합니다.'; exit 1; fi
+if [ ! -e "$TASK_DIR/pg_hba.conf" ]; then mv "$TEMP_DIR/pg_hba.conf" "$TASK_DIR/pg_hba.conf"; fi
+if [ -d "$TASK_DIR/tls" ]; then
+  BACKUP="$TASK_DIR/tls-backup-$(date '+%Y%m%d-%H%M%S')-$$"
+  mv "$TASK_DIR/tls" "$BACKUP"
+  if ! mv "$TEMP_DIR/tls" "$TASK_DIR/tls"; then mv "$BACKUP" "$TASK_DIR/tls"; printf '%s\n' '인증서 교체 실패: 기존 사본을 원복했습니다.'; exit 1; fi
+  printf '%s\n' '이전 DB용 인증서 사본은 tls-backup 폴더에 별도 보관했습니다.'
+else
+  mv "$TEMP_DIR/tls" "$TASK_DIR/tls"
+fi
 printf '%s\n' 'DB용 TLS 인증서 사본·Render IP 접근 규칙 준비 완료. DB 재시작·공유기 포트 개방·Render 주소 변경은 하지 않았습니다.'
 openssl x509 -in "$TASK_DIR/tls/server.crt" -noout -subject -issuer -dates
 openssl x509 -in "$TASK_DIR/tls/server.crt" -noout -ext subjectAltName
