@@ -18,3 +18,5 @@ node_modules/
 /deploy/synology/.migration-running/
 /deploy/synology/nas-database-url.txt
 /deploy/synology/.nas-url.*
+/deploy/synology/.tls-renew-running/
+/deploy/synology/.tls-renew.*/
