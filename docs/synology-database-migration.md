@@ -201,3 +201,8 @@ SSH 로그인이 확인되지 않아, NAS의 DSM 관리자 화면에서 일회�
 백업 단계만 `docker run --rm --network host --dns 192.168.0.1 ... postgres:18 sh -c 'exec timeout 180 pg_dump ...'`로 변경했다. NAS와 같은 네트워크 경로에서 이미 설치한 PostgreSQL 18 도구를 실행하며, PostgreSQL 서버나 외부 포트를 추가로 열지 않는다. 원본 접속 제한은 15초, 백업 전체 제한은 180초다. 복원은 기존 NAS 컨테이너의 로컬 PostgreSQL에 수행한다. NAS 자체 주소 조회 성공은 원본 DB의 TCP·TLS·인증 성공을 의미하지 않으므로 실제 백업 결과를 추가 확인한다.
 
 이 우회는 NAS DB 컨테이너의 bridge 네트워크 문제 자체를 해결한 것은 아니다. 향후 Render→NAS 연결은 별도로 검증한다. 이미 DSM에 저장한 작업에는 수정된 백업 명령을 사용자가 적용해야 한다.
+
+
+## Host 네트워크 적용 후 인증서 경로 오류
+
+사용자 실제 실행에서 Render 호스트가 IP로 해석됐다. 다음 단계에서 `root certificate file /etc/ssl/certs/ca-certificates.crt does not exist` 오류가 발생했다. DNS 우회는 적용됐으나 TLS 검증은 아직 성공하지 않았다. PostgreSQL 18 클라이언트가 안내한 `sslrootcert=system`을 사용하도록 이전 스크립트를 수정하고 `sslmode=verify-full`은 유지했다. 시스템 신뢰 루트가 실제 이미지에 갖춰져 있는지는 다음 실행으로 확인한다. 없으면 신뢰할 수 있는 CA 묶음을 별도 제공해야 하며 검증을 끄지 않는다. 원본 백업·NAS 복원은 아직 완료되지 않았다.

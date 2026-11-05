@@ -16,7 +16,7 @@ case "$SOURCE_DATABASE_URL" in
 esac
 # DB 연결 정보나 실행 명령을 로그에 출력하지 않습니다. set -x를 사용하지 마세요.
 case "$SOURCE_DATABASE_URL" in *\?*) SEP='&';; *) SEP='?';; esac
-SOURCE_DATABASE_URL="${SOURCE_DATABASE_URL}${SEP}sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt&connect_timeout=15"
+SOURCE_DATABASE_URL="${SOURCE_DATABASE_URL}${SEP}sslmode=verify-full&sslrootcert=system&connect_timeout=15"
 export SB_SOURCE_DATABASE_URL="$SOURCE_DATABASE_URL"
 
 # 동일 NAS에서 이 스크립트가 중복 실행되지 않도록 원자적으로 잠급니다.
