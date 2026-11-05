@@ -40,7 +40,15 @@ ERROR_LOG="$TASK_DIR/backups/.transfer-error-$STAMP.log"
 # NAS 자체 DNS는 정상이나 Docker bridge DNS가 실패해 백업 도구만 host 네트워크에서 실행합니다.
 # postgres 서버를 시작하지 않으며 기존 DB 볼륨·포트 설정은 바꾸지 않습니다.
 printf '%s\n' '1/3 Render 설정 백업 시작 (NAS 네트워크 사용)'
-if ! "$DOCKER" run --rm --network host --dns 192.168.0.1 -e SB_SOURCE_DATABASE_URL -e PGCONNECT_TIMEOUT=15 postgres:18 sh -c 'exec timeout 180 pg_dump --dbname="$SB_SOURCE_DATABASE_URL" --format=custom --table=public.sb_settings --no-owner --no-acl' > "$BACKUP.partial" 2> "$ERROR_LOG"; then
+if ! "$DOCKER" run --rm --network host --dns 192.168.0.1 -e SB_SOURCE_DATABASE_URL -e PGCONNECT_TIMEOUT=15 postgres:18 sh -ec '
+  # Minimal postgres images may not contain the public CA bundle.
+  # Package output must go to stderr so it cannot corrupt the binary dump on stdout.
+  apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update >&2
+  DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y --no-install-recommends ca-certificates >&2
+  test -s /etc/ssl/certs/ca-certificates.crt
+  export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+  exec timeout 180 pg_dump --dbname="$SB_SOURCE_DATABASE_URL" --format=custom --table=public.sb_settings --no-owner --no-acl
+' > "$BACKUP.partial" 2> "$ERROR_LOG"; then
   printf '%s\n' '오류: Render 백업 실패. DB 외부 접근 허용·접속 정보·인증서를 확인하세요. NAS DB는 변경하지 않았습니다.' '상세 오류는 backups 폴더의 관리자 전용 .transfer-error 파일에 있습니다. 공유 전 접속 정보를 가려주세요.'; exit 1
 fi
 mv "$BACKUP.partial" "$BACKUP"

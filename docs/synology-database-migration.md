@@ -206,3 +206,10 @@ SSH 로그인이 확인되지 않아, NAS의 DSM 관리자 화면에서 일회�
 ## Host 네트워크 적용 후 인증서 경로 오류
 
 사용자 실제 실행에서 Render 호스트가 IP로 해석됐다. 다음 단계에서 `root certificate file /etc/ssl/certs/ca-certificates.crt does not exist` 오류가 발생했다. DNS 우회는 적용됐으나 TLS 검증은 아직 성공하지 않았다. PostgreSQL 18 클라이언트가 안내한 `sslrootcert=system`을 사용하도록 이전 스크립트를 수정하고 `sslmode=verify-full`은 유지했다. 시스템 신뢰 루트가 실제 이미지에 갖춰져 있는지는 다음 실행으로 확인한다. 없으면 신뢰할 수 있는 CA 묶음을 별도 제공해야 하며 검증을 끄지 않는다. 원본 백업·NAS 복원은 아직 완료되지 않았다.
+
+
+## System trust 적용 후 certificate verify failed
+
+사용자 실행에서 `sslrootcert=system`으로 바꾼 뒤에도 `SSL error: certificate verify failed`가 발생했다. 처음 CA 파일이 없었던 사실에 근거해, 백업용 최소 이미지에 CA 묶음이 빠졌을 가능성을 먼저 처리한다. 백업 임시 컨테이너에서 서명 검증되는 배포판 저장소로부터 `ca-certificates`를 설치하고, 인증서 파일 존재를 확인한 뒤 `SSL_CERT_FILE`을 지정한다. `sslmode=verify-full`은 유지한다. 패키지 설치 출력은 stderr로 보내 바이너리 백업 파일에 섞이지 않게 한다. 실제 Render 인증서 체인의 발급자·유효 기간까지 확인한 것은 아니므로 CA 설치 후에도 실패하면 인증서 체인과 NAS 시간을 별도로 확인한다. TLS 검증을 끄지 않는다.
+
+이 조치는 기존 NAS PostgreSQL 컨테이너에는 패키지를 설치하지 않는다. 일회성 백업 컨테이너에서만 실행하고 종료 후 컨테이너를 삭제한다. 백업·복원 성공 여부는 다음 NAS 실행 결과로 확인한다.
