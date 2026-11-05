@@ -1,0 +1,43 @@
+#!/bin/sh
+# DSM 작업 스케줄러의 사용자 정의 스크립트에 전체 내용을 붙여 넣으세요.
+# 다음 한 줄의 따옴표 안에 Render External Database URL을 입력합니다.
+SOURCE_DATABASE_URL='REPLACE_WITH_RENDER_EXTERNAL_DATABASE_URL'
+
+set -eu
+umask 077
+TASK_DIR='/volume1/docker/sb-settings'
+CONTAINER='sb-settings-postgres'
+DOCKER='/usr/local/bin/docker'
+if [ ! -x "$DOCKER" ]; then DOCKER='/var/packages/ContainerManager/target/usr/bin/docker'; fi
+if [ ! -x "$DOCKER" ]; then printf '%s\n' '오류: Docker 실행 파일을 찾을 수 없습니다.'; exit 1; fi
+case "$SOURCE_DATABASE_URL" in
+  postgresql://*|postgres://*) ;;
+  *) printf '%s\n' '오류: Render External Database URL을 먼저 입력하세요.'; exit 1 ;;
+esac
+# DB 연결 정보나 실행 명령을 로그에 출력하지 않습니다. set -x를 사용하지 마세요.
+case "$SOURCE_DATABASE_URL" in *\?*) SEP='&';; *) SEP='?';; esac
+SOURCE_DATABASE_URL="${SOURCE_DATABASE_URL}${SEP}sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt"
+export SB_SOURCE_DATABASE_URL="$SOURCE_DATABASE_URL"
+
+# NAS DB가 실제 접속되는지와 대상 테이블이 비어 있는지부터 확인합니다.
+if ! EXISTS=$("$DOCKER" exec "$CONTAINER" sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT CASE WHEN to_regclass('\''public.sb_settings'\'') IS NULL THEN 0 ELSE 1 END"' 2>/dev/null); then
+  printf '%s\n' '오류: NAS PostgreSQL 접속 실패. 컨테이너 초기화·계정·비밀번호 파일을 확인하세요.'; exit 1
+fi
+if [ "$EXISTS" != '0' ]; then printf '%s\n' '중단: NAS에 sb_settings 테이블이 이미 있습니다. 기존 데이터는 덮어쓰지 않았습니다.'; exit 1; fi
+mkdir -p "$TASK_DIR/backups"
+STAMP=$(date '+%Y%m%d-%H%M%S')
+BACKUP="$TASK_DIR/backups/render-settings-$STAMP.dump"
+ERROR_LOG="$TASK_DIR/backups/.transfer-error-$STAMP.log"
+printf '%s\n' '1/3 Render 설정 백업 시작'
+if ! "$DOCKER" exec -e SB_SOURCE_DATABASE_URL "$CONTAINER" sh -c 'exec pg_dump --dbname="$SB_SOURCE_DATABASE_URL" --format=custom --table=public.sb_settings --no-owner --no-acl' > "$BACKUP.partial" 2> "$ERROR_LOG"; then
+  printf '%s\n' '오류: Render 백업 실패. DB 외부 접근 허용·접속 정보·인증서를 확인하세요. NAS DB는 변경하지 않았습니다.' '상세 오류는 backups 폴더의 관리자 전용 .transfer-error 파일에 있습니다. 공유 전 접속 정보를 가려주세요.'; exit 1
+fi
+mv "$BACKUP.partial" "$BACKUP"
+printf '%s\n' '2/3 백업 복원 시작'
+if ! "$DOCKER" exec -i "$CONTAINER" sh -c 'exec pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --exit-on-error --single-transaction --no-owner --no-acl' < "$BACKUP" 2>> "$ERROR_LOG"; then
+  printf '%s\n' '오류: 복원 실패. 트랜잭션을 롤백했습니다. 원본 Render DB와 NAS 백업은 유지됩니다.'; exit 1
+fi
+unset SB_SOURCE_DATABASE_URL SOURCE_DATABASE_URL
+printf '%s\n' '3/3 복원 결과 확인 (암호화 본문·API 키는 출력하지 않음)'
+"$DOCKER" exec "$CONTAINER" sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT id, revision, updated_at, md5(encrypted_payload::text) AS payload_fingerprint FROM public.sb_settings ORDER BY id"'
+printf '%s\n' 'NAS 복원 완료. Render DATABASE_URL과 암호화 키는 아직 변경하지 마세요.'
