@@ -270,3 +270,13 @@ SSH 로그인이 확인되지 않아, NAS의 DSM 관리자 화면에서 일회�
 사용자 실제 출력에서 기존 잘못된 사본을 `tls-backup`으로 보관한 뒤 새 준비가 완료됐음을 확인했다. 새 인증서 CN과 SAN은 모두 `sbbio1.myds.me`, 발급자는 Let's Encrypt YR1, 유효기간은 2026-11-05 03:49:38 GMT ~ 2027-02-03 03:49:37 GMT다. 다음은 Container Manager의 기존 `sbdata` 프로젝트 YAML을 `compose.tls.yaml` 전체 구성으로 교체·재배포하는 단계다. 같은 `postgres-data`, `PGDATA`와 비밀번호 파일을 유지하며 새 DB를 초기화하거나 백업을 재복원하지 않는다.
 
 기동 후 `check-nas-db.sh`를 root 일회성 작업으로 실행해 `ssl=on`, `port=5433`, `workspace` revision, `hba_errors=0`을 확인한다. 이 검사는 Unix socket을 통한 서버 설정 확인이므로 외부 TLS 연결·Render에서의 복호화 성공과 구분한다. NAS 방화벽과 공유기 DB 포트는 이 검사가 끝나기 전에 열지 않는다. 아직 실제 TLS Compose 재배포 결과는 받지 않았다.
+
+## NAS TLS PostgreSQL 기동 확인
+
+사용자가 TLS 구성 적용 후 실제 SQL 출력을 제공했다: `ssl=on`, `port=5433`, `workspace` revision 9, `pg_hba_file_rules` 오류 수 0. NAS DB는 TLS 설정으로 기동했고 복원 데이터가 유지됐다. 아직 Render의 외부 연결·인증서 신뢰·암호화 설정 복호화는 확인하지 않았다.
+
+다음은 NAS 방화벽 상태 확인과 Render 송신 범위 허용, 공유기 TCP 5433 → NAS `192.168.0.71:5433` 전달이다. 기존 NAS 관리용 방화벽/포트 규칙은 유지한다. NAS 방화벽이 비활성화돼 있으면 관리자/LAN 허용 규칙 준비 없이 무작정 켜지 않는다. PostgreSQL HBA는 확인된 Render 범위만 TLS/SCRAM으로 허용한다.
+
+`scripts/check-nas-db.mjs`는 실제 Render 실행 환경에서 NAS 접속을 시험하기 위한 읽기 전용 도구다. 현재 `DATABASE_URL`은 원본에 유지하고 별도 `NAS_DATABASE_URL`로 새 접속값을 제공한다. 현재 앱 암호화 키로 양쪽 설정의 복호화·revision·암호화 지문 일치를 확인한다. 대상 호스트/포트/계정/DB와 `sslmode=verify-full`을 검사하고 TLS 소켓의 인증 여부와 `pg_stat_ssl`을 확인한다. SQL은 SELECT만 실행하며 DB 생성·마이그레이션·쓰기·운영 연결 전환은 하지 않는다. 비밀번호·API 값·복호화 내용을 출력하지 않는다. 원본이 복원 시점보다 바뀌면 SOURCE_NAS_MISMATCH로 보고한다.
+
+실제 사용 전 이 스크립트를 Render 배포 소스에 반영해야 한다. 아직 배포하거나 NAS 접속값을 등록하지 않았다. 사전검증 도구 결과가 READY여도 최종 전환까지 설정 수정을 멈춰야 하며, 준비된 cert 사본의 자동 갱신 절차도 운영 완료 전에 설정한다.
