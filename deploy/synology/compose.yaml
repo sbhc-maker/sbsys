@@ -1,7 +1,7 @@
 name: sb-settings
 services:
   postgres:
-    image: ${POSTGRES_IMAGE:?원본 PostgreSQL 버전을 확인하고 .env의 POSTGRES_IMAGE를 설정하세요}
+    image: ${POSTGRES_IMAGE:-postgres:18}
     container_name: sb-settings-postgres
     restart: unless-stopped
     # DS124의 소규모 설정 DB용 메모리·동시 접속 설정.
@@ -19,12 +19,12 @@ services:
       POSTGRES_DB: sb_settings
       POSTGRES_USER: sb_settings
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
-      PGDATA: /var/lib/postgresql/data/pgdata
+      PGDATA: /var/lib/postgresql/18/docker
       TZ: Asia/Seoul
     secrets:
       - postgres_password
     volumes:
-      - ./postgres-data:/var/lib/postgresql/data
+      - ./postgres-data:/var/lib/postgresql
     # NAS 자체에서만 접속 가능. Render 연결 경로 확정 전에는 외부에 공개하지 않습니다.
     ports:
       - "127.0.0.1:5433:5432"

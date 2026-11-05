@@ -2,7 +2,7 @@
 
 작성일: 2026-11-05 (한국시간)
 
-현재 상태: 사용자 제공 NAS 모델·DSM·Container Manager 설치 여부를 확인했다. 접속 권한·연결 경로·원본 DB 버전 확인과 실제 DB 생성·백업·복원·Render 전환은 아직 수행하지 않았다.
+현재 상태: 사용자 제공 NAS 모델·DSM·Container Manager 설치 여부를 확인했다. 접속 권한·연결 경로 확인과 실제 DB 생성·백업·복원·Render 전환은 아직 수행하지 않았다.
 
 ## 확인된 NAS 정보와 다음 설치 단계
 
@@ -11,6 +11,7 @@
 - 모델: **DS124**
 - DSM: **7.4.1-90080 Update 1**
 - Container Manager: **설치 완료**
+- 원본 Render PostgreSQL: **18 — 사용자 확인**
 
 패키지 설치·실행과 실제 PostgreSQL 컨테이너 구동은 이 환경에서 직접 확인하지 않았다. NAS ARM 환경에 맞는 공식 PostgreSQL 이미지를 사용하며 `linux/amd64` 플랫폼을 강제 지정하지 않는다.
 
@@ -19,7 +20,7 @@
 1. File Station에서 `docker` 공유 폴더를 확인한다. 없으면 제어판 → 공유 폴더에서 전용 공유 폴더를 만든다.
 2. 그 아래 `sb-settings` 폴더를 만든다. 예시 경로는 `/volume1/docker/sb-settings`이며 실제 볼륨 이름을 확인한다.
 3. Container Manager에 **프로젝트** 메뉴와 **생성** 기능이 있는지 확인한다.
-4. 원본 Render DB의 PostgreSQL 버전을 확인한 뒤 `.env`의 이미지 버전을 확정한다. 현재 예시 17을 확인 없이 사용하지 않는다.
+4. 원본과 같은 `postgres:18` 이미지를 사용한다. Compose 기본값이 18이므로 `.env` 파일은 필수가 아니다.
 5. 비밀번호 파일·Compose 파일을 준비한 후 프로젝트를 생성한다. 비밀값은 채팅에 보내지 않는다.
 
 DS124용 초기 설정은 `max_connections=20`, `shared_buffers=32MB`, `work_mem=2MB`, `maintenance_work_mem=32MB`다. 현재 앱의 DB 풀 최대 5개 연결과 소규모 공유 설정 저장을 기준으로 한 초기값이며, 실제 메모리 사용량은 NAS에서 확인한다. Container Manager 설정 파일의 문법만 검사했으며 ARM NAS에서의 실행 검증은 아직 하지 않았다.
@@ -35,7 +36,7 @@ DS124용 초기 설정은 `max_connections=20`, `shared_buffers=32MB`, `work_mem
 
 1. NAS 모델·CPU·메모리·DSM 버전·Container Manager 지원 및 설치 여부.
 2. NAS 관리자 접근, 공유기/방화벽 변경 권한, 회사 네트워크 구성.
-3. 현재 원본 DB가 살아 있는지, PostgreSQL 메이저 버전, 백업 가능 여부.
+3. 현재 원본 DB가 살아 있는지와 백업 가능 여부. PostgreSQL 버전은 18로 확인했다.
 4. 기존 암호화 키와 비밀번호 해시의 별도 보관 여부. 키를 채팅·GitHub에 올리지 않는다.
 5. 웹은 Render에 유지할지. 기본 계획은 Render 유지다.
 
@@ -57,7 +58,7 @@ DS124용 초기 설정은 `max_connections=20`, `shared_buffers=32MB`, `work_mem
 
 - 기존 사이트가 정상인지 확인하고 코드표·매핑의 마지막 수정 시각을 기록한다.
 - 원본 DB의 `SHOW server_version;` 결과를 확인한다. 최초 이전에서는 NAS PostgreSQL을 같은 메이저 버전으로 맞춰 이전과 업그레이드를 분리한다.
-- 원본보다 오래된 `pg_dump`로 백업하지 않는다. 아래 명령의 `postgres:17-bookworm`은 **원본이 17일 때의 예시**다. 실제 원본 버전에 맞춰 이미지와 클라이언트를 확정한다.
+- 원본보다 오래된 `pg_dump`로 백업하지 않는다. 아래 명령은 확인된 원본 버전과 동일한 `postgres:18` 클라이언트를 사용한다.
 - 무료 원본 DB가 이미 만료됐다면 새 DB 생성만으로 기존 설정이 복구되지 않는다. 남아 있는 백업·기존 서비스 접근 가능 여부를 먼저 확인한다.
 - 설정 변경을 잠시 중단하고 최종 백업부터 복원·전환 검증까지 수정하지 않는다. 현재 앱에 쓰기 차단 유지보수 모드는 없으므로 사용자에게 작업 중단을 안내한다.
 
@@ -65,7 +66,7 @@ DS124용 초기 설정은 `max_connections=20`, `shared_buffers=32MB`, `work_mem
 
 NAS 전용 공유 폴더의 예: `/volume1/docker/sb-settings`. 실제 볼륨 번호·공유 폴더 권한은 NAS에서 확인한다.
 
-해당 폴더에 `deploy/synology/compose.yaml`과 `.env.example`을 배치한다. `.env.example`을 `.env`로 복사한 뒤 확인한 PostgreSQL 이미지 버전을 입력한다. `postgres_password.txt`에는 새 NAS DB용 강한 비밀번호만 저장하고 관리자만 읽도록 제한한다. 이는 기존 API 설정 비밀번호와 별개다.
+해당 폴더에 `deploy/synology/compose.yaml`을 배치한다. 기본 이미지가 `postgres:18`이므로 `.env`는 없어도 된다. 이미지 태그를 별도로 고정할 때만 `.env.example`을 `.env`로 복사한다. `postgres_password.txt`에는 새 NAS DB용 강한 비밀번호만 저장하고 관리자만 읽도록 제한한다. 이는 기존 API 설정 비밀번호와 별개다.
 
 SSH 터미널 사용 시 예시:
 
@@ -77,6 +78,8 @@ chmod 600 postgres_password.txt
 ```
 
 Container Manager → 프로젝트 → 생성에서 프로젝트 경로와 Compose 파일을 지정해 시작한다. DB 비밀번호 파일도 같은 프로젝트 경로에 있어야 한다. Container Manager 메뉴와 권한 설정은 DSM 버전에 따라 다를 수 있다.
+
+PostgreSQL 18의 볼륨은 `/var/lib/postgresql`에 연결하며 데이터는 그 안의 `18/docker`에 저장한다. 이전 버전의 `/var/lib/postgresql/data` 마운트와 섞지 않는다.
 
 `postgres-data`는 영구 데이터 폴더다. 컨테이너를 지워도 이 폴더를 삭제하지 않는다. 데이터 폴더를 유지한 채 비밀번호 파일만 바꿔도 기존 DB 비밀번호는 바뀌지 않는다. 운영 비밀번호 변경은 PostgreSQL에서 별도로 수행해야 한다.
 
@@ -97,11 +100,11 @@ PGSSLMODE=verify-full
 
 제공자 인증서에 맞는 `PGSSLROOTCERT`도 설정한다. 해당 libpq 버전이 지원하면 시스템 인증서 저장소를 사용할 수 있다. 자체 CA가 필요하면 파일을 읽기 전용으로 마운트하고 컨테이너 경로를 지정한다. 이 파일은 예시 접속값을 실제 값으로 바꾼 후 관리자 전용 읽기 권한으로 저장한다. Git에는 추가하지 않는다.
 
-PostgreSQL 17 원본 기준 예시:
+확인된 PostgreSQL 18 원본 기준:
 
 ```sh
 chmod 600 source-db.env
-docker run --rm --env-file ./source-db.env --volume "$PWD/backups:/backups" postgres:17-bookworm pg_dump --format=custom --no-owner --no-acl --file=/backups/sb-settings.dump
+docker run --rm --env-file ./source-db.env --volume "$PWD/backups:/backups" postgres:18 pg_dump --format=custom --no-owner --no-acl --file=/backups/sb-settings.dump
 ```
 
 백업 도구 종료 코드가 0인지 확인한다. `pg_restore --list`로 백업 목록에 `sb_settings`와 데이터 항목이 있는지 확인한다. 같은 암호화 키를 별도로 보관해야 실제 API 설정을 복호화할 수 있다.
@@ -158,7 +161,7 @@ NAS 장애·전원 차단·회사 인터넷 장애 시 Render 사이트가 DB �
 | 항목 | 상태 |
 |---|---|
 | NAS 모델·DSM·Container Manager 확인 | DS124 / DSM 7.4.1-90080 Update 1 / 설치 완료 — 사용자 확인 |
-| 원본 DB 상태·버전 확인 | 대기 |
+| 원본 DB 상태·버전 확인 | 버전 18 사용자 확인 / 접속·백업 가능 여부 대기 |
 | NAS DB 설치 템플릿 | 작성 |
 | Render→NAS 연결 경로 | 미구성 |
 | 실제 백업·복원·지문 비교 | 미실행 |
