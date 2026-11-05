@@ -1,4 +1,4 @@
-import {settingsStorage as localStorage,sharedSettings,mountSettingsSaveStatus,setSettingsSaveDirty} from './shared-settings.js';
+import {settingsStorage as localStorage,sharedSettings,mountSettingsSaveStatus,setSettingsSaveDirty,isSettingSavePending} from './shared-settings.js';
 import {rawOrderFields} from './core.js';
 import {NAVER_LABELS} from './naver-seed.js';
 import {ERP_SCHEMA} from './erp-schema.js';
@@ -6,6 +6,9 @@ import {readMappings,defaultMapping,MAPPING_KEY,MAPPING_CHANNELS,SOURCE_FIELDS,R
 const $=id=>document.getElementById(id),esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const types={blank:'공란',constant:'고정값',field:'원본 / 계산 필드',lookup:'코드표 조인',formula:'계산식',stock:'재고 LOT 자동 배부'};
 export function initializeMapping({getRows,getCatalog,getSettings,getExcelRows=()=>[],notice,onChange,getFieldLabel=key=>key,getNaverCatalog=()=>[]}){
+ let awaitingSaveToast=false,saveToastTimer;
+ function showSaved(){let toast=$('mapping-save-toast');if(!toast){toast=document.createElement('div');toast.id='mapping-save-toast';toast.setAttribute('role','status');toast.setAttribute('aria-live','polite');document.body.append(toast);}clearTimeout(saveToastTimer);toast.textContent='저장되었습니다.';toast.hidden=false;const oldNotice=$('notice');if(oldNotice)oldNotice.hidden=true;saveToastTimer=setTimeout(()=>{toast.hidden=true;},1100);}
+ document.addEventListener('sb-shared-settings-changed',event=>{if(awaitingSaveToast&&event.detail?.source==='saved'&&event.detail.savedKeys?.includes(MAPPING_KEY)&&!isSettingSavePending(MAPPING_KEY)){awaitingSaveToast=false;showSaved();}});
  let configs=readMappings(),channel='market',dirty=false;const saveBadge=mountSettingsSaveStatus($('mapping-save').parentElement,'mapping-save-status');
  const fields=()=>{const base={...SOURCE_FIELDS};if(channel!=='naver'){delete base.naverJoinKey;delete base['productOrder.decisionDate'];}if(channel!=='market'){delete base['item.confirmDate'];delete base.remark;}if(channel==='excel'){delete base.paidAt;delete base.orderId;for(const key of Object.keys(ROCKET_EXCEL_FIELDS))base['excel.'+key]=ROCKET_EXCEL_FIELDS[key];}const rows=getRows().filter(row=>row.platform===(channel==='naver'?'네이버':channel==='market'?'마켓플레이스':'로켓그로스'));const keys=[...new Set([...Object.keys(base),...(channel==='excel'?[]:rows.flatMap(row=>Object.keys(rawOrderFields(row))))])];return Object.fromEntries(keys.map(key=>[key,sourceFieldLabel(key,channel,NAVER_LABELS[key]||getFieldLabel(key))]));};
  const options=(entries,value)=>{const all={...entries};if(value&&!Object.hasOwn(all,value))all[value]=sourceFieldLabel(value,channel,getFieldLabel(value));return Object.entries(all).map(([key,label])=>`<option value="${esc(key)}" ${key===value?'selected':''}>${esc(entries===CATALOG_FIELDS?label+' · '+key+' · 원본: 코드표':label)}</option>`).join('')};
@@ -22,9 +25,9 @@ export function initializeMapping({getRows,getCatalog,getSettings,getExcelRows=(
  for(const [id,property]of [['mapping-join-source','sourceKey'],['mapping-join-key','catalogKey']])$(id).onchange=()=>{const config=configs[channel],previous=config.join[property];config.join[property]=$(id).value;for(const rule of Object.values(config.rules))if(rule.type==='lookup'&&rule[property]===previous)rule[property]=$(id).value;dirty=true;render()};
  $('mapping-allocation').onchange=()=>{configs[channel].allocation=$('mapping-allocation').value;dirty=true;render()};
  $('mapping-reset').onclick=()=>{configs[channel]=defaultMapping(channel);dirty=true;render();notice('현재 플랫폼을 기본 규칙으로 되돌렸습니다. 저장하면 적용됩니다.')};
- $('mapping-save').onclick=()=>{try{for(const config of Object.values(configs)){if(config.rules.LOT_NB.type!=='stock')throw Error('LOT 번호는 재고 자동 배부 규칙을 사용해야 합니다.');for(const [key,rule]of Object.entries(config.rules))if(rule.type==='formula')try{calculate(rule.value,()=>1)}catch(error){if(!error.message.includes('0으로 나눌'))throw error}}
+ $('mapping-save').onclick=()=>{clearTimeout(saveToastTimer);const previousToast=$('mapping-save-toast');if(previousToast)previousToast.hidden=true;try{for(const config of Object.values(configs)){if(config.rules.LOT_NB.type!=='stock')throw Error('LOT 번호는 재고 자동 배부 규칙을 사용해야 합니다.');for(const [key,rule]of Object.entries(config.rules))if(rule.type==='formula')try{calculate(rule.value,()=>1)}catch(error){if(!error.message.includes('0으로 나눌'))throw error}}
  const example=sample();if(example){const check=createMappingEvaluator({source:example,catalog:channel==='naver'?getNaverCatalog():getCatalog(),settings:getSettings(),mapping:configs[channel],lot:{lot:'preview'}});for(const key of ['ITEM_CD','SO_QT','ISU_QT','WH_CD','LC_CD','ISU_DT','ISUH_AM'])check.evaluate(key);}
- localStorage.setItem(MAPPING_KEY,JSON.stringify(configs));dirty=false;onChange();render();notice(sharedSettings.enabled?'ERP 매핑 변경을 전송했습니다. DB 저장 상태를 확인하세요.':'플랫폼별 ERP 매핑 설정을 이 브라우저에 저장했습니다. ERP 양식을 다시 생성하세요.');}catch(error){notice('저장하지 못했습니다: '+error.message,true)}};
+ awaitingSaveToast=true;localStorage.setItem(MAPPING_KEY,JSON.stringify(configs));dirty=false;onChange();render();if(!isSettingSavePending(MAPPING_KEY)){awaitingSaveToast=false;showSaved();}}catch(error){awaitingSaveToast=false;notice('저장하지 못했습니다: '+error.message,true)}};
  $('mapping-preview-refresh').onclick=render;
- render();return {render,isDirty:()=>dirty,reload(){configs=readMappings();dirty=false;render();}};
+ render();return {render,isDirty:()=>dirty,reload(){awaitingSaveToast=false;configs=readMappings();dirty=false;render();}};
 }
