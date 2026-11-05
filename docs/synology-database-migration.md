@@ -290,3 +290,12 @@ SSH 로그인이 확인되지 않아, NAS의 DSM 관리자 화면에서 일회�
 사전검증 절차: 검증 도구 소스 배포 → NAS에서 접속 주소 파일 생성 → 현재 Render Web Service에 `NAS_DATABASE_URL`만 추가 → Start Command를 임시로 `node scripts/check-nas-db.mjs; npm start`로 설정 → 런타임 로그의 `NAS_DB_CHECK` 결과 확인. 세미콜론을 사용해 검사가 실패하더라도 기존 DATABASE_URL로 웹서비스를 시작한다. 기존 DATABASE_URL·암호화 키·공용 비밀번호 해시는 유지한다. 이 절차는 배포 재시작을 수반하며 새 서비스 기동 여부를 확인해야 한다. 원격 DB 검증을 빌드 서버에서 실행하지 않는다. 빌드 서버 송신 주소는 런타임과 다를 수 있다.
 
 READY이고 원본/대상 revision·지문·복호화 설정이 일치하는 경우에만 운영 전환한다. 최종 전환까지 공유 설정 수정을 멈춘다. 검증 후 Start Command는 npm start로 복구하고 NAS_DATABASE_URL은 정리한다. 노출됐던 기존 Render DB 비밀번호는 기존 DB를 유지하는 동안 교체하고 관련 연결값을 동기화해야 한다. 원본 DB를 삭제하는 작업은 별도 검증과 보관 정책 확인 후 진행한다.
+
+
+## 실제 Render 런타임 사전검증 READY
+
+사용자 로그에서 `NAS_DB_CHECK`가 `ok=true`, `code=READY`를 반환했다. TLS 인증서 검증이 성공했고 연결은 TLSv1.3이었다. 원본·NAS revision은 모두 9, 양쪽 암호화 지문은 `3625bd07115dc533243ed7ff3fc4f7a4`, `settingsMatch=true`로 현재 암호화 키를 통한 설정 복호화·일치까지 확인됐다. 이는 실제 Render 런타임에서의 외부 접속 검증 결과다.
+
+이제 운영 전환을 진행할 수 있다. 전환 동안 조회·공유 설정 수정을 잠시 중단하고 기존 DATABASE_URL을 비밀 보관한 다음, Start Command를 먼저 `npm start`로 복원한다. 그 뒤 DATABASE_URL 값을 현재 검증된 NAS_DATABASE_URL의 실제 주소 값으로 바꾸고 기존 암호화 키·공용 비밀번호 해시는 유지해 재배포한다. Env 값에는 셸용 따옴표를 넣지 않는다. Start Command를 먼저 복구하는 이유는 전환 후 사전검증 도구가 원본까지 NAS로 바뀐 것을 SOURCE_ALREADY_POINTS_TO_NAS로 거부해 혼동을 줄 수 있기 때문이다.
+
+전환 후 사이트에서 코드표의 테스트 수정·저장·원복과 다른 브라우저 자동 반영을 확인한다. 이어 NAS의 읽기 전용 확인 작업에서 revision이 기존 9보다 증가했는지 확인해 실제 NAS 쓰기를 검증한다. 아직 사용자로부터 운영 환경변수 변경·저장 검증 완료 보고는 받지 않았으므로 마이그레이션 완료로 기록하지 않는다. 성공 확인 후 NAS_DATABASE_URL 임시 변수 정리, 인증서 사본 자동 갱신, 별도 백업과 노출된 기존 Render DB 비밀번호 교체를 마무리한다. 기존 DB 삭제는 별도 보관·검증 결정 후 진행한다.
