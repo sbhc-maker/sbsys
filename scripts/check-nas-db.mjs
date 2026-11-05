@@ -13,6 +13,8 @@ export function nasConnectionConfig(value){
 const workspaceSql="SELECT revision, encrypted_payload, updated_at, md5(encrypted_payload::text) AS fingerprint FROM public.sb_settings WHERE id='workspace'";
 export async function checkNasDatabase({sourceUrl,nasUrl,encryptionKey,poolFactory=config=>new pg.Pool(config)}){
  if(!sourceUrl)throw failure('SOURCE_DATABASE_URL_MISSING');
+ let sourceAddress;try{sourceAddress=new URL(sourceUrl);}catch{throw failure('INVALID_SOURCE_URL');}
+ if(sourceAddress.hostname==='sbbio1.myds.me'&&sourceAddress.port==='5433')throw failure('SOURCE_ALREADY_POINTS_TO_NAS');
  const targetConfig=nasConnectionConfig(nasUrl),cipher=settingsCipher(encryptionKey);
  const source=poolFactory({connectionString:sourceUrl,max:1,connectionTimeoutMillis:10000,query_timeout:15000,statement_timeout:10000});let target,client;
  try{
