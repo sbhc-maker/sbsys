@@ -250,3 +250,11 @@ SSH 로그인이 확인되지 않아, NAS의 DSM 관리자 화면에서 일회�
 ## 인증서·접근 규칙 준비 실행 결과
 
 사용자가 TLS 사본과 HBA 준비 완료를 보고했다. 출력 인증서는 CN `sbbioserver1.direct.quickconnect.to`, 발급자 Let's Encrypt YR2, 유효기간 2026-09-24 15:32:07 GMT부터 2026-12-23 15:32:06 GMT까지다. CN이 접속용 `sbbio1.myds.me`와 달라 SAN에 해당 도메인이 포함되는지 공개 인증서 정보만 추가 확인한다. CN 차이만으로 부적합하다고 단정하지 않는다. `check-staged-tls.sh`는 개인키를 읽거나 출력하지 않으며 DB·파일 설정을 변경하지 않는다. 아직 TLS Compose 적용·외부 포트 개방·Render 전환 전이다. 전환 후 인증서 갱신 시 별도 DB용 사본도 갱신해야 한다.
+
+## NAS OpenSSL 종료코드 차이 발견 — 잘못 준비된 인증서는 적용 중단
+
+실제 SAN 출력에는 `*.sbbioserver1.direct.quickconnect.to`와 `sbbioserver1.direct.quickconnect.to`만 있었고, `sbbio1.myds.me`는 없었다. 그런데 NAS의 `openssl x509 -checkhost`는 `does NOT match certificate`를 출력하면서도 종료코드 0을 반환했다. 준비 스크립트가 종료코드만 검사한 것이 잘못된 인증서 선택의 원인이었다. 로컬 OpenSSL은 동일한 불일치에서 종료코드 1을 반환해 기존 환경 테스트로 차이를 발견하지 못했다.
+
+검사를 수정해 종료코드뿐 아니라 `Hostname sbbio1.myds.me does match certificate` 성공 문구까지 확인한다. NAS처럼 불일치에서도 0을 반환하는 OpenSSL 래퍼로 회귀 검증했고 잘못된 호스트 인증서가 거부됨을 확인했다. 기존 잘못 준비된 `tls` 파일은 서버에 적용하지 않는다. PostgreSQL TLS 기동과 포트 개방·Render 전환 전이므로 현재 운영 Render 연결은 변경되지 않았다.
+
+다음은 DSM에서 `sbbio1.myds.me` 전용 인증서를 추가 발급하는 단계다. QuickConnect 인증서와 웹 서비스 기본 인증서는 유지한다. 올바른 인증서가 발급된 뒤 잘못 준비된 DB용 TLS 사본을 별도 보관하고 재준비하는 절차를 진행한다. 인증서·HBA·PostgreSQL 데이터 디렉터리를 한꺼번에 삭제하지 않는다.

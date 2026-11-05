@@ -9,10 +9,15 @@ CONTAINER='sb-settings-postgres'
 DOCKER=${DOCKER:-/usr/local/bin/docker}
 if [ ! -x "$DOCKER" ]; then DOCKER='/var/packages/ContainerManager/target/usr/bin/docker'; fi
 if [ ! -x "$DOCKER" ]; then printf '%s\n' 'Docker 실행 파일을 찾을 수 없습니다.'; exit 1; fi
+# 일부 NAS OpenSSL은 이름 불일치여도 종료코드 0을 반환하므로 결과 문구도 검사합니다.
+cert_matches_host() {
+  MATCH_RESULT=$(openssl x509 -in "$1" -noout -checkhost "$DOMAIN" 2>/dev/null) || return 1
+  printf '%s\n' "$MATCH_RESULT" | grep -Fx "Hostname $DOMAIN does match certificate" >/dev/null
+}
 CERT_DIR=''
 for CERT in "$ARCHIVE"/*/cert.pem; do
   [ -f "$CERT" ] || continue
-  if openssl x509 -in "$CERT" -noout -checkhost "$DOMAIN" >/dev/null 2>&1 && openssl x509 -in "$CERT" -noout -checkend 0 >/dev/null 2>&1; then
+  if cert_matches_host "$CERT" && openssl x509 -in "$CERT" -noout -checkend 0 >/dev/null 2>&1; then
     CANDIDATE=${CERT%/cert.pem}
     if [ -f "$CANDIDATE/fullchain.pem" ] && [ -f "$CANDIDATE/privkey.pem" ]; then CERT_DIR=$CANDIDATE; break; fi
   fi
@@ -23,7 +28,7 @@ if [ -e "$TASK_DIR/tls" ]; then printf '%s\n' '중단: DB용 tls 폴더가 이�
 TEMP_DIR=$(mktemp -d "$TASK_DIR/.tls-prepare.XXXXXX")
 trap 'rm -rf "$TEMP_DIR"' EXIT
 # 파일 내용을 출력하지 않고 인증서와 키가 일치하는지 확인합니다.
-openssl x509 -in "$CERT_DIR/fullchain.pem" -noout -checkhost "$DOMAIN" >/dev/null
+if ! cert_matches_host "$CERT_DIR/fullchain.pem"; then printf '%s\n' '중단: 전체 인증서 체인의 호스트 이름이 일치하지 않습니다.'; exit 1; fi
 openssl x509 -in "$CERT_DIR/fullchain.pem" -noout -checkend 0 >/dev/null
 openssl x509 -in "$CERT_DIR/fullchain.pem" -pubkey -noout > "$TEMP_DIR/cert-public.pem"
 openssl pkey -in "$CERT_DIR/privkey.pem" -pubout > "$TEMP_DIR/key-public.pem"
@@ -53,3 +58,4 @@ mv "$TEMP_DIR/pg_hba.conf" "$TASK_DIR/pg_hba.conf"
 mv "$TEMP_DIR/tls" "$TASK_DIR/tls"
 printf '%s\n' 'DB용 TLS 인증서 사본·Render IP 접근 규칙 준비 완료. DB 재시작·공유기 포트 개방·Render 주소 변경은 하지 않았습니다.'
 openssl x509 -in "$TASK_DIR/tls/server.crt" -noout -subject -issuer -dates
+openssl x509 -in "$TASK_DIR/tls/server.crt" -noout -ext subjectAltName
