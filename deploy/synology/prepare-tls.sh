@@ -18,6 +18,7 @@ for CERT in "$ARCHIVE"/*/cert.pem; do
   fi
 done
 if [ -z "$CERT_DIR" ]; then printf '%s\n' '중단: 해당 도메인의 유효한 인증서·전체 체인·개인키를 찾지 못했습니다.'; exit 1; fi
+if [ -e "$TASK_DIR/pg_hba.conf" ]; then printf '%s\n' '중단: pg_hba.conf가 이미 있습니다. 기존 접근 규칙을 덮어쓰지 않았습니다.'; exit 1; fi
 if [ -e "$TASK_DIR/tls" ]; then printf '%s\n' '중단: DB용 tls 폴더가 이미 있습니다. 기존 인증서를 덮어쓰지 않았습니다.'; exit 1; fi
 TEMP_DIR=$(mktemp -d "$TASK_DIR/.tls-prepare.XXXXXX")
 trap 'rm -rf "$TEMP_DIR"' EXIT
@@ -38,6 +39,17 @@ chmod 700 "$TEMP_DIR/tls"
 chmod 600 "$TEMP_DIR/tls/server.key"
 chmod 644 "$TEMP_DIR/tls/server.crt"
 chown "$PG_UID:$PG_GID" "$TEMP_DIR/tls" "$TEMP_DIR/tls/server.key" "$TEMP_DIR/tls/server.crt"
+cat > "$TEMP_DIR/pg_hba.conf" <<'HBA'
+local   all           all                             trust
+hostssl sb_settings   sb_settings  127.0.0.1/32         scram-sha-256
+hostssl sb_settings   sb_settings  ::1/128              scram-sha-256
+hostssl sb_settings   sb_settings  74.220.48.0/24       scram-sha-256
+hostssl sb_settings   sb_settings  74.220.56.0/24       scram-sha-256
+host    all           all          0.0.0.0/0            reject
+host    all           all          ::/0                 reject
+HBA
+chmod 644 "$TEMP_DIR/pg_hba.conf"
+mv "$TEMP_DIR/pg_hba.conf" "$TASK_DIR/pg_hba.conf"
 mv "$TEMP_DIR/tls" "$TASK_DIR/tls"
-printf '%s\n' 'DB용 TLS 인증서 사본 준비 완료. DB 재시작·공유기 포트 개방·Render 주소 변경은 하지 않았습니다.'
+printf '%s\n' 'DB용 TLS 인증서 사본·Render IP 접근 규칙 준비 완료. DB 재시작·공유기 포트 개방·Render 주소 변경은 하지 않았습니다.'
 openssl x509 -in "$TASK_DIR/tls/server.crt" -noout -subject -issuer -dates

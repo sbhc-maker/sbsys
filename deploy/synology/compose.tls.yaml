@@ -1,0 +1,56 @@
+# 인증서·pg_hba.conf 준비 후 기존 프로젝트 YAML을 이 내용으로 교체합니다.
+# compose.yaml과 합치는 override 파일이 아니라 전체 구성입니다.
+name: sb-settings
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:18}
+    container_name: sb-settings-postgres
+    restart: unless-stopped
+    # NAS 자체는 DNS가 정상이며 Docker bridge 경로에 문제가 있어 host 경로 사용.
+    network_mode: host
+    command:
+      - postgres
+      - -c
+      - port=5433
+      - -c
+      - listen_addresses=*
+      - -c
+      - ssl=on
+      - -c
+      - ssl_min_protocol_version=TLSv1.2
+      - -c
+      - ssl_cert_file=/run/sb-postgres-tls/server.crt
+      - -c
+      - ssl_key_file=/run/sb-postgres-tls/server.key
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
+      - -c
+      - max_connections=20
+      - -c
+      - shared_buffers=32MB
+      - -c
+      - work_mem=2MB
+      - -c
+      - maintenance_work_mem=32MB
+    environment:
+      POSTGRES_DB: sb_settings
+      POSTGRES_USER: sb_settings
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      PGDATA: /var/lib/postgresql/18/docker
+      PGPORT: "5433"
+      TZ: Asia/Seoul
+    secrets:
+      - postgres_password
+    volumes:
+      - ./postgres-data:/var/lib/postgresql
+      - ./tls:/run/sb-postgres-tls:ro
+      - ./pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\" -p 5433"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    stop_grace_period: 60s
+secrets:
+  postgres_password:
+    file: ./postgres_password.txt
