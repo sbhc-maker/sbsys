@@ -21,7 +21,13 @@ function status(message,error=false,phase=error?'error':'connected',metadata={})
 
 function changed(source='remote',savedKeys=[]){globalThis.document?.dispatchEvent(new CustomEvent('sb-shared-settings-changed',{detail:{source,savedKeys}}));updateAccess();}
 function accept(state){if(typeof state.authenticated==='boolean')sharedSettings.authenticated=state.authenticated;sharedSettings.migrationPending=false;revision=state.revision;values=state.values;remote=null;status('DB에 설정 저장됨 · 최신 설정 반영',false,'synced',{updatedAt:state.updatedAt,updatedByIp:state.updatedByIp});changed();}
-async function request(path='',options={}){const response=await fetch('/api/settings'+path,{...options,headers:{'Content-Type':'application/json',...options.headers},signal:AbortSignal.timeout(15000)});const data=await response.json();if(!response.ok)throw Object.assign(Error(data.message||'공유 설정 요청 실패'),{status:response.status});return data;}
+async function request(path='',options={}){
+ let response;
+ try{response=await fetch('/api/settings'+path,{...options,headers:{'Content-Type':'application/json',...options.headers},signal:AbortSignal.timeout(15000)});}
+ catch(error){const timeout=['TimeoutError','AbortError'].includes(error.name);throw Object.assign(Error(timeout?'공유 설정 서버의 응답 시간이 초과됐습니다. 다시 연결해 주세요.':'공유 설정 서버에 접속하지 못했습니다. 네트워크 연결을 확인하세요.'),{code:timeout?'SETTINGS_REQUEST_TIMEOUT':'SETTINGS_NETWORK_FAILED'});}
+ let data;try{data=await response.json();}catch{throw Object.assign(Error('공유 설정 서버가 올바른 JSON을 반환하지 않았습니다. HTTP '+response.status),{code:'SETTINGS_RESPONSE_INVALID',status:response.status});}
+ if(!response.ok)throw Object.assign(Error(data.message||'공유 설정 요청 실패'),{status:response.status,code:data.code});return data;
+}
 export const settingsStorage={getItem(key){return sharedSettings.enabled&&keys.has(key)?Object.hasOwn(values,key)?JSON.stringify(values[key]):null:raw()?.getItem(key)??null;},setItem(key,text){if(!sharedSettings.enabled||!keys.has(key)){raw()?.setItem(key,text);return;}if(blocked)throw Error('저장 충돌이 있습니다. 최신 설정을 적용한 후 다시 수정하세요.');if(secretKeys.has(key)&&!sharedSettings.authenticated)throw Error('API 설정은 공용 비밀번호로 잠금을 해제하세요.');const value=JSON.parse(text);validateSharedValues({[key]:value});if(JSON.stringify(values[key])===text)return;values[key]=value;pending.set(key,value);status('DB 저장 중…',false,'saving');clearTimeout(timer);timer=setTimeout(flushSettings,150);},removeItem(key){if(!sharedSettings.enabled||!keys.has(key)){raw()?.removeItem(key);return;}if(blocked)throw Error('최신 설정을 먼저 적용하세요.');if(secretKeys.has(key)&&!sharedSettings.authenticated)throw Error('API 설정 잠금을 해제하세요.');delete values[key];pending.set(key,null);status('DB 저장 중…',false,'saving');clearTimeout(timer);timer=setTimeout(flushSettings,150);}};
 export const isSettingSavePending=key=>sharedSettings.enabled&&pending.has(key);
 export async function flushSettings(){

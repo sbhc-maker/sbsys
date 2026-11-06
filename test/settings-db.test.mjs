@@ -17,3 +17,7 @@ test('공유 설정은 DB에서 암호화하고 재시작 후 복원하며 버�
 test('암호화 키가 다르거나 암호문이 변조되면 설정을 읽을 수 없다',()=>{
  const a=settingsCipher(key),value=a.encrypt({secret:'private'});assert.deepEqual(a.decrypt(value),{secret:'private'});assert.throws(()=>settingsCipher('cd'.repeat(32)).decrypt(value));assert.throws(()=>a.decrypt({...value,tag:Buffer.alloc(16).toString('base64')}));assert.throws(()=>settingsCipher('short'));
 });
+
+test('잘못된 암호화 키는 식별 가능한 오류로 거부하며 기존 설정을 덮어쓰지 않는다',async()=>{
+ const {pool,db}=testDatabase();try{await db.update({revision:0,changes:{'sb-erp-catalog-v1':[{optionId:'123',itemCode:'P01',weight:1}]}});const other=createSettingsDatabase({pool,encryptionKey:'cd'.repeat(32)});await assert.rejects(other.read(),e=>e.code==='SETTINGS_DECRYPTION_FAILED');const saved=await db.read();assert.equal(saved.revision,1);assert.equal(saved.values['sb-erp-catalog-v1'][0].itemCode,'P01');}finally{await db.close();}
+});

@@ -1,3 +1,4 @@
+import {settingsDatabaseFailure,settingsDatabaseTarget} from './settings-errors.mjs';
 import {createSettingsEvents} from './settings-events.mjs';
 import {isIP} from 'node:net';
 import {createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
@@ -21,7 +22,7 @@ export function createSettingsApi({db,passwordHash=process.env.WORKSPACE_PASSWOR
   if(!url.pathname.startsWith('/api/settings'))return false;
   if(req.method!=='GET'&&!sameOrigin(req)){send(403,JSON.stringify({message:'같은 사이트에서 요청하세요.'}));return true;}
   try{
-   if(configurationError){send(503,JSON.stringify({message:'서버의 DB·암호화 키·공용 비밀번호 설정을 확인하세요.'}));return true;}
+   if(configurationError){console.error(JSON.stringify({event:'SETTINGS_DB_ERROR',code:'DB_CONFIG_INVALID',...settingsDatabaseTarget(process.env.DATABASE_URL),databaseUrlPresent:Boolean(process.env.DATABASE_URL),encryptionKeyValid:/^[a-f0-9]{64}$/i.test(encryptionKey||''),passwordHashValid:/^\$2[aby]\$\d\d\$[./A-Za-z0-9]{53}$/.test(passwordHash||'')}));send(503,JSON.stringify({code:'DB_CONFIG_INVALID',message:'서버의 DB·암호화 키·공용 비밀번호 설정을 확인하세요.'}));return true;}
    if(url.pathname==='/api/settings/status'&&req.method==='GET'){send(200,JSON.stringify({enabled,authenticated:enabled&&authorized(req)}));return true;}
    if(!enabled){send(503,JSON.stringify({message:'DB 공유가 아직 설정되지 않았습니다.'}));return true;}
    if(url.pathname==='/api/settings/events'&&req.method==='GET'){
@@ -38,7 +39,7 @@ export function createSettingsApi({db,passwordHash=process.env.WORKSPACE_PASSWOR
    if(url.pathname==='/api/settings'&&req.method==='GET'){const state=await db.read();send(200,JSON.stringify(url.searchParams.get('since')===String(state.revision)?{unchanged:true,revision:state.revision,authenticated:authorized(req)}:publicState(state,req)));return true;}
    if(url.pathname==='/api/settings'&&req.method==='PUT'){const input=await body(req);if(input.changes&&Object.keys(input.changes).some(isCredential)&&!authorized(req)){send(401,JSON.stringify({message:'API 설정을 변경하려면 로그인하세요.'}));return true;}if(!Number.isSafeInteger(input.revision)||input.revision<0||typeof(input.importOnly??false)!=='boolean'){send(400,JSON.stringify({message:'설정 버전을 확인하세요.'}));return true;}let next;try{next=await db.update(input,settingsClientIp(req))}catch(error){if(/설정|코드표|공유할 수 없는|API 인증/.test(error.message)){send(400,JSON.stringify({message:error.message}));return true;}throw error;}if(next)events.publish(next.revision);send(next?200:409,JSON.stringify(next?publicState(next,req):{message:'다른 사용자가 먼저 수정했습니다. 최신 설정을 확인한 뒤 다시 수정하세요.'}));return true;}
    send(404,JSON.stringify({message:'설정 경로를 확인하세요.'}));
-  }catch(error){send([400,413].includes(error.status)?error.status:503,JSON.stringify({message:[400,413].includes(error.status)?error.message:'DB 연결 또는 저장에 실패했습니다. 저장되지 않은 변경을 확인하세요.'}));}
+  }catch(error){if([400,413].includes(error.status)){send(error.status,JSON.stringify({message:error.message}));}else{const failure=settingsDatabaseFailure(error);console.error(JSON.stringify({event:'SETTINGS_DB_ERROR',path:url.pathname,method:req.method,...settingsDatabaseTarget(process.env.DATABASE_URL),...failure}));send(503,JSON.stringify({code:failure.code,message:failure.message}));}}
   return true;
  }};
 }

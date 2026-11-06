@@ -1,0 +1,11 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {settingsDatabaseFailure,settingsDatabaseTarget} from '../settings-errors.mjs';
+test('DB failures identify DNS, port, timeout, TLS, authentication and decryption without disclosing driver text',()=>{
+ for(const [error,expected]of [
+  [{code:'EAI_AGAIN'},'DB_DNS_FAILED'],[{code:'ENOTFOUND'},'DB_DNS_FAILED'],[{code:'ECONNREFUSED'},'DB_CONNECTION_REFUSED'],[{code:'ETIMEDOUT'},'DB_TIMEOUT'],[{message:'Connection terminated due to connection timeout'},'DB_TIMEOUT'],[{code:'28P01'},'DB_AUTH_FAILED'],[{code:'28000'},'DB_ACCESS_DENIED'],[{code:'CERT_HAS_EXPIRED'},'DB_TLS_FAILED'],[{code:'ERR_TLS_CERT_ALTNAME_INVALID'},'DB_TLS_FAILED'],[{code:'ECONNRESET'},'DB_CONNECTION_INTERRUPTED'],[{code:'53300'},'DB_CONNECTION_LIMIT'],[{code:'SETTINGS_DECRYPTION_FAILED'},'SETTINGS_DECRYPTION_FAILED']]){
+  const result=settingsDatabaseFailure({...error,message:(error.message||'')+' postgresql://private-user:PRIVATE_PASSWORD@private.example/db'});assert.equal(result.code,expected);assert(!JSON.stringify(result).includes('PRIVATE_PASSWORD'));assert(!JSON.stringify(result).includes('private.example'));
+ }
+});
+test('DB access errors include only a validated denied IP rather than the original message',()=>{const result=settingsDatabaseFailure({code:'28000',message:'no pg_hba.conf entry for host "74.220.56.10", user "PRIVATE_USER", database "PRIVATE_DB", SSL encryption'});assert.equal(result.deniedAddress,'74.220.56.10');assert(!JSON.stringify(result).includes('PRIVATE_USER'));assert(!JSON.stringify(result).includes('PRIVATE_DB'));assert(!settingsDatabaseFailure({code:'28000',message:'host "PRIVATE_PASSWORD"'}).deniedAddress);});
+
+test('DB target diagnostics never include the connection URL or credentials',()=>{assert.deepEqual(settingsDatabaseTarget('postgresql://PRIVATE_USER:PRIVATE_PASSWORD@sbbio1.myds.me:5433/sb_settings'),{databaseTarget:'nas',databasePort:5433});assert.deepEqual(settingsDatabaseTarget('not a private connection string'),{databaseTarget:'invalid'});assert.deepEqual(settingsDatabaseTarget('postgresql://PRIVATE_USER:PRIVATE_PASSWORD@dpg-example-a/db'),{databaseTarget:'render',databasePort:5432});assert(!JSON.stringify(settingsDatabaseTarget('postgresql://PRIVATE_USER:PRIVATE_PASSWORD@private.example/db')).includes('PRIVATE'));});
