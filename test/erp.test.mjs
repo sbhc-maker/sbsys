@@ -62,3 +62,21 @@ test('ERP XLSX 합계·세금은 정수이고 단가의 소수는 유지한다',
 test('그로스 13열 엑셀은 TOTAL·빈칸·0매출/수량을 걸러내고 원본 열을 보관한다',()=>{const header=['노출상품ID','옵션ID','옵션명','상품타입','카테고리','아이템위너 비율(%)','순 판매 금액(전체 거래 금액 - 취소 금액)','순 판매 상품 수(전체 거래 상품 수 - 취소 상품 수)','전체 거래 금액','전체 거래 상품 수','총 취소 금액','총 취소 상품 수','즉시 취소 상품 수'],entry=(id,amount,quantity)=>['123',id,'제품','로켓그로스','반려/애완용품','99.8%',amount,quantity,6000,3,1000,1,0],parsed=parseRocketSales([header,entry('111',5000,2),entry('222',0,0),entry('333','',2),entry('444',100,''),entry('555',100,0),entry('666',0,2),['TOTAL','　','　','','','100.0%',5000,2,6000,3,1000,1,0],[]]);assert.deepEqual(parsed.errors,[]);assert.equal(parsed.rows.length,1);assert.equal(parsed.skipped,7);assert.equal(parsed.rows[0].revenue,5000);assert.equal(parsed.rows[0].excel.netSalesQuantity,2);assert.equal(parsed.rows[0].excel.productId,'123');assert.equal(parsed.rows[0].excel.cancelAmount,1000);assert(parsed.excluded.some(row=>row.reason==='합계 행'))});
 test('그로스 엑셀은 일자 없이 집계한 순판매액과 가중 수량을 종료일에 출고한다',()=>{const parsed=parseRocketSales([['옵션ID','옵션명','순 판매 금액','순 판매 상품 수'],['111','제품',6000,2]]),options={...settings,mode:'excel',market:false,rocket:true,to:'2026-10-31'},sources=erpSources([],parsed.rows,options).selected,result=buildErp({sources,catalog,inventory:[{...inventory[2],closing:20}],settings:options});assert(result.valid,result.errors.join());assert.equal(sources[0].allocationDate,'2026-10-31');assert.equal(result.rows[0].ISU_DT,'20261031');assert.equal(result.rows[0].SO_QT,6);assert.equal(result.rows[0].ISUH_AM,6000);assert.equal(result.audit[0].allocationDate,'2026-10-31');assert.equal(result.rows[0].VAT_UM,1000)});
 test('음수 순판매나 잘못된 유효 옵션ID는 0매출 행처럼 숨기지 않는다',()=>{const parsed=parseRocketSales([['노출상품ID','옵션ID','순 판매 금액','순 판매 상품 수'],['123','111',-100,1],['123','BAD',100,1],['123','111',100,-1],['123',9007199254740992,100,1]]);assert.equal(parsed.errors.length,4);assert.equal(parsed.rows.length,0)});
+
+test('첨부 ERP 양식 첫 3행의 문구·서식·높이·열 너비를 유지하고 4행부터 출고 데이터를 쓴다',async()=>{
+ const {erpTemplateBytes}=await import('../public/erp-template.js');
+ const original=new ExcelJS.Workbook();await original.xlsx.load(erpTemplateBytes());
+ const built=buildErp({sources:[source({platform:'로켓그로스',quantity:1}),source({platform:'로켓그로스',orderId:'second',quantity:-1,revenue:-3500})],catalog,inventory,settings:{...settings,rocketReturnLotPolicy:'latest-expiry'}});assert.equal(built.valid,true);
+ const book=await createErpWorkbook(ExcelJS,built.rows),loaded=new ExcelJS.Workbook();await loaded.xlsx.load(await book.xlsx.writeBuffer());
+ const expected=original.worksheets[0],actual=loaded.worksheets[0];assert.equal(actual.name,expected.name);assert.equal(actual.rowCount,3+built.rows.length);
+ for(let r=1;r<=3;r++){
+  assert.equal(actual.getRow(r).height,expected.getRow(r).height);
+  for(let c=1;c<=35;c++){
+   assert.deepEqual(actual.getCell(r,c).value,expected.getCell(r,c).value,`header value ${r},${c}`);
+   assert.deepEqual(actual.getCell(r,c).style,expected.getCell(r,c).style,`header style ${r},${c}`);
+  }
+ }
+ for(let c=1;c<=35;c++)assert.equal(actual.getColumn(c).width,expected.getColumn(c).width);
+ for(const [index,row]of built.rows.entries())assert.deepEqual(actual.getRow(index+4).values.slice(1),ERP_SCHEMA.map(column=>row[column.key]??''));
+ assert.equal(actual.getCell('O5').value,-3);assert.equal(actual.getCell('V5').value,-3500);
+});
