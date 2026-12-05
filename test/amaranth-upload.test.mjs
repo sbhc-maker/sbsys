@@ -21,6 +21,7 @@ test('ERP login gate, warehouse LOT lookup, and generated shipment mapping',asyn
   assert(url.endsWith('/logis/blf0010/0lo01002'));
   assert.equal(body.header[0].empCd,'007');
   assert.equal(body.header[0].lcCd,'####');
+  assert.equal(body.header[0].mapFg,'0');
   assert.equal(body.detail[0].lcCd,'7110');
   assert.equal(body.detail[0].unitchngNb,2);
   assert.equal(body.detail[0].isuhAm,110);
@@ -36,10 +37,17 @@ test('ERP login gate, warehouse LOT lookup, and generated shipment mapping',asyn
  assert.equal(parseInventory([['창고코드','장소코드','품번','LOT No','기말재고'],...lots.map(r=>[r.whCd,r.lcCd,r.itemCd,r.lotNb,r.jegoQt])]).rows[0].closing,4);
  const batches=buildAmaranthBatches([row,{...row,TR_CD:'760'},{...row,SO_QT:-2}],session);
  assert.equal(buildAmaranthBatches([{...row,UMVAT_FG:'1'}],session)[0].detail[0].dspUm,55);
+ assert.equal(buildAmaranthBatches([{...row,SO_NB:'SO1',SO_SQ:1}],session)[0].header[0].mapFg,'1');
  assert.equal(batches.length,2);
  await assert.rejects(checkAmaranthStock(session,batches),/재고가 부족/);
  await checkAmaranthStock(session,[batches[0]]);
  assert.equal(await writeAmaranthBatch(session,batches[0]),'MOCK01');
  quantity=0;
  assert.equal((await readAmaranthLots(session,{warehouse:'7000'}))[0].jegoQt,0);
+});
+
+test('ERP 출고등록 거절 메시지(msg)를 사용자에게 보여 준다',async()=>{
+ const {shipmentErrorDetail}=await import('../public/amaranth-upload.js');
+ assert.equal(shipmentErrorDetail('{"msg":"동일한 출고 구분만 추가할 수 있습니다.","msgId":"ER000009669","multiLang":true}'),'동일한 출고 구분만 추가할 수 있습니다.');
+ assert.equal(shipmentErrorDetail('{"errorType":"backend","callStack":"x","errorMessage":"Column \'EMP_CD\' cannot be null","tId":"c19ec05f7285949caf83c01e3d34cd77"}'),'필수 ERP 필드 EMP_CD 누락 · 추적 ID c19ec05f7285949caf83c01e3d34cd77');
 });

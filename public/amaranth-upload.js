@@ -105,8 +105,9 @@ export function buildAmaranthBatches(rows,session){
   if(!/^\d{8}$/.test(String(row.ISU_DT))||!row.TR_CD||!row.WH_CD||!row.LC_CD||!row.ITEM_CD||
       row.EXCH_CD!=='KRW'||!(Number(row.SO_QT)>0)||!(Number(row.ISU_QT)>0)||
       (!row.LOT_NB&&String(row.ITEM_CD)!=='10019'))throw Error('출고일자, 수량과 LOT를 확인하세요.');
+  // mapFg: 주문적용 여부. 주문번호 없이 등록하는 온라인 출고는 기존 ERP 전표와 같이 '0'이어야 한다(주문적용 '1'이면 주문을 찾다가 실패).
   const head=fields(row,headers),key=JSON.stringify(head);
-  if(!groups.has(key))groups.set(key,{header:[{...head,...identity,isuNb:'',lcCd:'####',lcYn:'0',discntYn:'0',prtNb:0,mapFg:'1',procFg:'1',processFg:'0',apiFg:'0',gridFg:'header',dmlFg:'I'}],detail:[],
+  if(!groups.has(key))groups.set(key,{header:[{...head,...identity,isuNb:'',lcCd:'####',lcYn:'0',discntYn:'0',prtNb:0,mapFg:head.soNb?'1':'0',procFg:'1',processFg:'0',apiFg:'0',gridFg:'header',dmlFg:'I'}],detail:[],
     userColListSq1:[],userColListSq2:[],userColModuleCd:'',userColMenuCd:'',userColPageCd:''});
   // ERP 화면과 같이 단가구분이 부가세포함(1)이면 부가세포함단가, 아니면 부가세미포함단가를 표시단가로 쓴다.
   const price=Number(String(row.UMVAT_FG)==='1'?row.VAT_UM||0:row.ISU_UM||Number(row.ISUG_AM||0)/Number(row.SO_QT));
@@ -173,10 +174,10 @@ export function shipmentErrorDetail(value){
   try{detail=JSON.parse(detail);}catch{break;}
  }
  const diagnostic=detail&&typeof detail==='object'?detail:null;
- const message=String(diagnostic?.errorMessage??diagnostic?.message??(typeof detail==='string'?detail:'')).trim();
+ const message=String(diagnostic?.errorMessage??diagnostic?.message??diagnostic?.msg??(typeof detail==='string'?detail:'')).trim();
  const column=/column\s+['"]([A-Z][A-Z0-9_]{0,39})['"]\s+(?:cannot be null|does not have a default value|doesn't have a default value)/i.exec(message);
  const trace=typeof diagnostic?.tId==='string'&&/^[a-f0-9]{16,64}$/i.test(diagnostic.tId)?'추적 ID '+diagnostic.tId:'';
  const reason=column?'필수 ERP 필드 '+column[1].toUpperCase()+' 누락':
-  !diagnostic&&message.length<=200&&!/[<>\r\n{}]/.test(message)&&!/(callStack|mapperId|authorization|bearer|password)/i.test(message)?message:'';
+  (!diagnostic||typeof diagnostic.msg==='string'&&!diagnostic.callStack)&&message.length<=200&&!/[<>\r\n{}]/.test(message)&&!/(callStack|mapperId|authorization|bearer|password)/i.test(message)?message:'';
  return [reason,trace].filter(Boolean).join(' · ');
 }
