@@ -949,3 +949,19 @@ body.sidebar-pinned>main{margin-left:var(--sidebar-expanded)}
 .amaranth-connection{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px}
 .amaranth-connection span{font-size:.84rem;white-space:nowrap}
 .amaranth-connection span[data-connected="true"]{color:#16814d;font-weight:700}
+/* 아마란스 연결 표시: 헤더 한 줄(30px)에 맞춘 상태 칩 + 버튼. 위아래로 쌓여 툴바를 덮지 않게 한다. */
+.header-actions{align-items:center}
+.header-actions label{white-space:nowrap}
+.amaranth-connection{flex-wrap:nowrap;gap:5px}
+.amaranth-connection span{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:7px;background:#f4f5f9;color:#7b8496;font-size:10px;font-weight:600}
+.amaranth-connection span::before{content:"";width:6px;height:6px;border-radius:50%;background:#b8bfcc}
+.amaranth-connection span[data-connected="true"]{background:#e9f7f0;color:#16814d;font-weight:700}
+.amaranth-connection span[data-connected="true"]::before{background:#16a34a}
+.amaranth-connection button{height:30px;padding:0 10px;font-size:10px}
+@media(min-width:1100px){#dashboard .dashboard-toolbar,:is(#weekly,#monthly)>.toolbar{margin-right:var(--header-actions-width,400px)}}
+@media(min-width:1100px) and (max-width:1399px){
+ .amaranth-connection span{font-size:0;gap:0;padding:0 11px}
+ .header-actions label{font-size:0!important;gap:0!important}
+ .header-actions select{width:132px!important}
+ #dashboard .dashboard-toolbar,:is(#weekly,#monthly)>.toolbar{margin-right:290px}
+}
