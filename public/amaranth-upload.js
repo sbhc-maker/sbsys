@@ -113,7 +113,8 @@ export function buildAmaranthBatches(rows,session){
   const price=Number(String(row.UMVAT_FG)==='1'?row.VAT_UM||0:row.ISU_UM||Number(row.ISUG_AM||0)/Number(row.SO_QT));
   if(!Number.isFinite(price))throw Error('출고 단가를 확인하세요.');
   groups.get(key).detail.push({...fields(row,details),...identity,exchCd:'KRW',exchRt:Number(row.EXCH_RT)||1,remarkDc:row.REMARK_DC_D||'',dspUm:price,isuNb:'',isuSq:'',
-   isuUm:Number(row.ISU_UM || Number(row.ISUG_AM||0)/Number(row.SO_QT)),unitchngNb:Number(row.ISU_QT)/Number(row.SO_QT),lotFg:row.LOT_NB?'1':'0',useYn:'1',expireYn:'1',appFg:'0',gridFg:'detail',dmlFg:'I'});
+   // ERP 엑셀 업로드로 들어간 기존 전표와 같게: 단가구분이 부가세포함(1)이면 isuUm·vatUm 모두 부가세포함단가, 아니면 isuUm은 부가세미포함단가·vatUm 0.
+   isuUm:String(row.UMVAT_FG)==='1'?price:Number(row.ISU_UM || Number(row.ISUG_AM||0)/Number(row.SO_QT)),vatUm:String(row.UMVAT_FG)==='1'?price:0,unitchngNb:Number(row.ISU_QT)/Number(row.SO_QT),lotFg:row.LOT_NB?'1':'0',useYn:'1',expireYn:'1',appFg:'0',gridFg:'detail',dmlFg:'I'});
  }
  return [...groups.values()];
 }

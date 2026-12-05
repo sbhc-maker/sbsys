@@ -36,7 +36,8 @@ test('ERP login gate, warehouse LOT lookup, and generated shipment mapping',asyn
  const lots=await readAmaranthLots(session,{warehouse:'7000'});
  assert.equal(parseInventory([['창고코드','장소코드','품번','LOT No','기말재고'],...lots.map(r=>[r.whCd,r.lcCd,r.itemCd,r.lotNb,r.jegoQt])]).rows[0].closing,4);
  const batches=buildAmaranthBatches([row,{...row,TR_CD:'760'},{...row,SO_QT:-2}],session);
- assert.equal(buildAmaranthBatches([{...row,UMVAT_FG:'1'}],session)[0].detail[0].dspUm,55);
+ {const d=buildAmaranthBatches([{...row,UMVAT_FG:'1'}],session)[0].detail[0];assert.equal(d.dspUm,55);assert.equal(d.isuUm,55);assert.equal(d.vatUm,55);}
+ {const d=buildAmaranthBatches([row],session)[0].detail[0];assert.equal(d.isuUm,50);assert.equal(d.vatUm,0);}
  assert.equal(buildAmaranthBatches([{...row,SO_NB:'SO1',SO_SQ:1}],session)[0].header[0].mapFg,'1');
  assert.equal(batches.length,2);
  await assert.rejects(checkAmaranthStock(session,batches),/재고가 부족/);
