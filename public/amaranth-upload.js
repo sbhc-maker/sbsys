@@ -78,7 +78,7 @@ export async function erpLogin(loginId,password,employeeCode) {
   const session=payload?.resultData?.sessionInfo;
   if (code>=200 && code<300 && session?.auth_a_token && session.hash_key) {
     const user=session.erpUserInfo;
-    return {token:session.auth_a_token,signKey:session.hash_key,deptCd:user?.deptCode || "A2100",divCd:user?.bizareaCode || "1000",empCd:employeeCode.trim()};
+    return {token:session.auth_a_token,signKey:session.hash_key,deptCd:user?.deptCode || "A2100",divCd:user?.bizareaCode || "1000",empCd:employeeCode.trim(),userCode:String(user?.userCode||"")};
   }
   if (code>=1070 && code<=1076) throw new ErpLoginFailedError("이 계정은 2차 인증이 필요합니다. 아마란스 화면에서 로그인해 주세요.");
   throw new ErpLoginFailedError(plainMessage(payload?.resultMsg) ||
@@ -98,6 +98,8 @@ function fields(row,keys){
 }
 export function buildAmaranthBatches(rows,session){
  const identity={empCd:session.empCd,deptCd:session.deptCd,divCd:session.divCd};
+ // 입력자: ERP 화면의 '입력자 정보'에 보이도록 로그인한 ERP 사용자 코드(없으면 사원번호)를 함께 보낸다.
+ const insertId=String(session.userCode||session.empCd);
  if(Object.values(identity).some(value=>typeof value!=='string'||!value.trim()))throw Error('ERP 사원·부서·사업장 코드 확인이 필요합니다.');
  const groups=new Map();
  for(const row of rows){
@@ -107,12 +109,12 @@ export function buildAmaranthBatches(rows,session){
       (!row.LOT_NB&&String(row.ITEM_CD)!=='10019'))throw Error('출고일자, 수량과 LOT를 확인하세요.');
   // mapFg: 주문적용 여부. 주문번호 없이 등록하는 온라인 출고는 기존 ERP 전표와 같이 '0'이어야 한다(주문적용 '1'이면 주문을 찾다가 실패).
   const head=fields(row,headers),key=JSON.stringify(head);
-  if(!groups.has(key))groups.set(key,{header:[{...head,...identity,isuNb:'',lcCd:'####',lcYn:'0',discntYn:'0',prtNb:0,mapFg:head.soNb?'1':'0',procFg:'1',processFg:'0',apiFg:'0',gridFg:'header',dmlFg:'I'}],detail:[],
+  if(!groups.has(key))groups.set(key,{header:[{...head,...identity,insertId,isuNb:'',lcCd:'####',lcYn:'0',discntYn:'0',prtNb:0,mapFg:head.soNb?'1':'0',procFg:'1',processFg:'0',apiFg:'0',gridFg:'header',dmlFg:'I'}],detail:[],
     userColListSq1:[],userColListSq2:[],userColModuleCd:'',userColMenuCd:'',userColPageCd:''});
   // ERP 화면과 같이 단가구분이 부가세포함(1)이면 부가세포함단가, 아니면 부가세미포함단가를 표시단가로 쓴다.
   const price=Number(String(row.UMVAT_FG)==='1'?row.VAT_UM||0:row.ISU_UM||Number(row.ISUG_AM||0)/Number(row.SO_QT));
   if(!Number.isFinite(price))throw Error('출고 단가를 확인하세요.');
-  groups.get(key).detail.push({...fields(row,details),...identity,exchCd:'KRW',exchRt:Number(row.EXCH_RT)||1,remarkDc:row.REMARK_DC_D||'',dspUm:price,isuNb:'',isuSq:'',
+  groups.get(key).detail.push({...fields(row,details),...identity,insertId,exchCd:'KRW',exchRt:Number(row.EXCH_RT)||1,remarkDc:row.REMARK_DC_D||'',dspUm:price,isuNb:'',isuSq:'',
    // ERP 엑셀 업로드로 들어간 기존 전표와 같게: 단가구분이 부가세포함(1)이면 isuUm·vatUm 모두 부가세포함단가, 아니면 isuUm은 부가세미포함단가·vatUm 0.
    isuUm:String(row.UMVAT_FG)==='1'?price:Number(row.ISU_UM || Number(row.ISUG_AM||0)/Number(row.SO_QT)),vatUm:String(row.UMVAT_FG)==='1'?price:0,unitchngNb:Number(row.ISU_QT)/Number(row.SO_QT),lotFg:row.LOT_NB?'1':'0',useYn:'1',expireYn:'1',appFg:'0',gridFg:'detail',dmlFg:'I'});
  }

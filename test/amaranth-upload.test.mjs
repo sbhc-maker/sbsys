@@ -22,6 +22,8 @@ test('ERP login gate, warehouse LOT lookup, and generated shipment mapping',asyn
   assert.equal(body.header[0].empCd,'007');
   assert.equal(body.header[0].lcCd,'####');
   assert.equal(body.header[0].mapFg,'0');
+  assert.equal(body.header[0].insertId,'007');
+  assert.equal(body.detail[0].insertId,'007');
   assert.equal(body.detail[0].lcCd,'7110');
   assert.equal(body.detail[0].unitchngNb,2);
   assert.equal(body.detail[0].isuhAm,110);
