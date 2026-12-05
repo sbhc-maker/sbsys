@@ -34,7 +34,9 @@ export function attachAmaranthUpload(button,getRows,notice,inventoryButton,getWa
   void action();
  }
  showConnection();
- if(session)form.elements.employee.value=session.empCd;
+ // 한 번 로그인한 사원번호는 로그아웃해도 기억해 다음 로그인 때 미리 채운다(비밀이 아닌 값).
+ const employeeKey='sbsys-amaranth-employee-v1';
+ try{form.elements.employee.value=session?.empCd||localStorage.getItem(employeeKey)||'';}catch{}
  inventoryButton.onclick=()=>requireSession(updateInventory);
  button.onclick=()=>requireSession(upload);
  form.onsubmit=async event=>{
@@ -45,6 +47,7 @@ export function attachAmaranthUpload(button,getRows,notice,inventoryButton,getWa
   form.elements.password.value='';
   try{
    setSession(await erpLogin(String(fields.get('id')).trim(),String(fields.get('password')),String(fields.get('employee'))));
+   try{localStorage.setItem(employeeKey,String(fields.get('employee')).trim());}catch{}
    dialog.close();
   }catch(cause){error.textContent=cause.message;}
   finally{login.disabled=false;}
@@ -82,8 +85,13 @@ export function attachAmaranthUpload(button,getRows,notice,inventoryButton,getWa
      const prior=window.localStorage.getItem(key);
      // 이전 전송이 실패·중단돼 'pending'으로 남은 자료는 확인 절차 없이 다시 등록한다.
      if(!prior||prior==='pending')pending.push({batch,key});
+     // ERP에서 삭제하고 다시 올리는 경우가 있으므로, 이미 올린 이력이 있으면 막지 않고 물어본다.
+     else{
+      const header=batch.header[0];
+      if(window.confirm('한 번 올린 이력이 있습니다 (출고번호 '+prior+' · '+header.isuDt+' · 고객 '+header.trCd+' · '+batch.detail.length+'행).\n다시 올리시겠습니까?'))pending.push({batch,key});
+     }
     }
-    if(!pending.length){notice('이 브라우저에서 동일한 출고 자료를 이미 등록했습니다.');return;}
+    if(!pending.length){notice('등록할 출고 자료가 없습니다. 이미 올린 자료를 다시 올리지 않았습니다.');return;}
     await checkAmaranthStock(session,pending.map(row=>row.batch));
     for(const {batch,key} of pending){
      window.localStorage.setItem(key,'pending');
