@@ -67,21 +67,8 @@ export function attachAmaranthUpload(button,getRows,notice,inventoryButton,getWa
      const digest=await crypto.subtle.digest('SHA-256',bytes);
      const key='sbsys-erp-write-'+Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
      const prior=window.localStorage.getItem(key);
-     if(prior==='pending'){
-      const header=batch.header[0];
-      const checked=window.prompt('이전 ERP 전송 결과 확인이 필요합니다. '+header.isuDt+' · 고객 '+header.trCd+' · 창고 '+header.whCd+' · '+batch.detail.length+'행을 ERP에서 대조하세요. 실제 출고번호를 입력하거나, 전표가 없음을 확인한 경우에만 미등록을 입력하세요.');
-      if(checked===null)return;
-      const value=checked.trim();
-      if(value==='미등록'){
-       window.localStorage.removeItem(key);
-       notice('미등록으로 기록했습니다. ERP 출고등록을 다시 눌러 재시도할 수 있습니다.');
-      }else if(/^[A-Za-z0-9-]{1,60}$/.test(value)){
-       window.localStorage.setItem(key,value);
-       notice('ERP 출고번호 '+value+' 기록 완료.');
-      }else throw Error('ERP 출고번호 또는 미등록을 입력하세요.');
-      return;
-     }
-     if(!prior)pending.push({batch,key});
+     // 이전 전송이 실패·중단돼 'pending'으로 남은 자료는 확인 절차 없이 다시 등록한다.
+     if(!prior||prior==='pending')pending.push({batch,key});
     }
     if(!pending.length){notice('이 브라우저에서 동일한 출고 자료를 이미 등록했습니다.');return;}
     await checkAmaranthStock(session,pending.map(row=>row.batch));
@@ -89,7 +76,7 @@ export function attachAmaranthUpload(button,getRows,notice,inventoryButton,getWa
      window.localStorage.setItem(key,'pending');
      let number;
      try{number=await writeAmaranthBatch(session,batch);}
-     catch(cause){if(cause instanceof AmaranthSessionExpired)window.localStorage.removeItem(key);throw cause;}
+     catch(cause){window.localStorage.removeItem(key);throw cause;}
      numbers.push(number);
      window.localStorage.setItem(key,number);
     }
