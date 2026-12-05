@@ -161,5 +161,21 @@ export async function writeAmaranthBatch(session,batch){
  if(res.status===401)throw new AmaranthSessionExpired("ERP 세션이 만료되었습니다. 다시 로그인하세요.");
  const data=await res.json();
  if(res.ok&&[0,'0'].includes(data.resultCode)&&typeof data.resultData?.keyNb==='string'&&data.resultData.keyNb)return data.resultData.keyNb;
- throw Error('ERP 전표 등록 결과 확인 필요 · 코드 '+(Number(data.resultCode)||res.status));
+ const reason=shipmentErrorDetail(data.resultMsg ?? data.resultData);
+ throw Error('ERP 전표 등록 결과 확인 필요 · 코드 '+(Number(data.resultCode)||res.status)+(reason?' · '+reason:''));
+
+}
+
+export function shipmentErrorDetail(value){
+ let detail=value;
+ for(let i=0;i<2&&typeof detail==='string';i++){
+  try{detail=JSON.parse(detail);}catch{break;}
+ }
+ const diagnostic=detail&&typeof detail==='object'?detail:null;
+ const message=String(diagnostic?.errorMessage??diagnostic?.message??(typeof detail==='string'?detail:'')).trim();
+ const column=/column\s+['"]([A-Z][A-Z0-9_]{0,39})['"]\s+(?:cannot be null|does not have a default value|doesn't have a default value)/i.exec(message);
+ const trace=typeof diagnostic?.tId==='string'&&/^[a-f0-9]{16,64}$/i.test(diagnostic.tId)?'추적 ID '+diagnostic.tId:'';
+ const reason=column?'필수 ERP 필드 '+column[1].toUpperCase()+' 누락':
+  !diagnostic&&message.length<=200&&!/[<>\r\n{}]/.test(message)&&!/(callStack|mapperId|authorization|bearer|password)/i.test(message)?message:'';
+ return [reason,trace].filter(Boolean).join(' · ');
 }
