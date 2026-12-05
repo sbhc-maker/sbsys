@@ -21,6 +21,7 @@ test('ERP login gate, warehouse LOT lookup, and generated shipment mapping',asyn
   assert(url.endsWith('/logis/blf0010/0lo01002'));
   assert.equal(body.header[0].empCd,'007');
   assert.equal(body.header[0].lcCd,'####');
+  assert.equal(body.header[0].mapFg,'0');
   assert.equal(body.detail[0].lcCd,'7110');
   assert.equal(body.detail[0].unitchngNb,2);
   assert.equal(body.detail[0].isuhAm,110);
@@ -36,6 +37,7 @@ test('ERP login gate, warehouse LOT lookup, and generated shipment mapping',asyn
  assert.equal(parseInventory([['창고코드','장소코드','품번','LOT No','기말재고'],...lots.map(r=>[r.whCd,r.lcCd,r.itemCd,r.lotNb,r.jegoQt])]).rows[0].closing,4);
  const batches=buildAmaranthBatches([row,{...row,TR_CD:'760'},{...row,SO_QT:-2}],session);
  assert.equal(buildAmaranthBatches([{...row,UMVAT_FG:'1'}],session)[0].detail[0].dspUm,55);
+ assert.equal(buildAmaranthBatches([{...row,SO_NB:'SO1',SO_SQ:1}],session)[0].header[0].mapFg,'1');
  assert.equal(batches.length,2);
  await assert.rejects(checkAmaranthStock(session,batches),/재고가 부족/);
  await checkAmaranthStock(session,[batches[0]]);
