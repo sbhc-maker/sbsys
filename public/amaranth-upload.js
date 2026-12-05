@@ -1,3 +1,5 @@
+export class AmaranthSessionExpired extends Error {}
+
 const erpOrigin="https://gw.sungbopet.com";
 function hex(bytes) {
   return [...bytes].map(value=>value.toString(16).padStart(2,"0")).join("");
@@ -142,6 +144,7 @@ export async function readAmaranthLots(session,{locations=[],warehouse='',positi
   lCds:[],mCds:[],sCds:[],qtFgs:positiveOnly?['1']:[],acctFgs:['2'],odrFgs:[],badYns:[],avabstockYns:[],useYns:[],lotFgs:['1'],setitemFgs:[],
   menuCd:'POM2010',searchType:'lcCd',
  });
+ if(res.status===401)throw new AmaranthSessionExpired("ERP 세션이 만료되었습니다. 다시 로그인하세요.");
  const data=await res.json();
  if(!res.ok||![0,'0'].includes(data.resultCode)||!Array.isArray(data.resultData)||
      data.totalCount!=null&&Number(data.totalCount)!==data.resultData.length)throw Error('ERP LOT 재고 조회를 확인하세요.');
@@ -155,6 +158,7 @@ export async function readAmaranthLots(session,{locations=[],warehouse='',positi
 }
 export async function writeAmaranthBatch(session,batch){
  const res=await signedErpPost(session,'/logis/blf0010/0lo01002','BLF0010',batch);
+ if(res.status===401)throw new AmaranthSessionExpired("ERP 세션이 만료되었습니다. 다시 로그인하세요.");
  const data=await res.json();
  if(res.ok&&[0,'0'].includes(data.resultCode)&&typeof data.resultData?.keyNb==='string'&&data.resultData.keyNb)return data.resultData.keyNb;
  throw Error('ERP 전표 등록 결과 확인 필요 · 코드 '+(Number(data.resultCode)||res.status));
