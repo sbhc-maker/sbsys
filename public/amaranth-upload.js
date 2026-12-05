@@ -108,9 +108,10 @@ export function buildAmaranthBatches(rows,session){
   const head=fields(row,headers),key=JSON.stringify(head);
   if(!groups.has(key))groups.set(key,{header:[{...head,...identity,isuNb:'',lcCd:'####',lcYn:'0',discntYn:'0',prtNb:0,mapFg:'1',procFg:'1',processFg:'0',apiFg:'0',gridFg:'header',dmlFg:'I'}],detail:[],
     userColListSq1:[],userColListSq2:[],userColModuleCd:'',userColMenuCd:'',userColPageCd:''});
-  const price=Number(row.VAT_UM||row.ISU_UM||0);
+  // ERP 화면과 같이 단가구분이 부가세포함(1)이면 부가세포함단가, 아니면 부가세미포함단가를 표시단가로 쓴다.
+  const price=Number(String(row.UMVAT_FG)==='1'?row.VAT_UM||0:row.ISU_UM||Number(row.ISUG_AM||0)/Number(row.SO_QT));
   if(!Number.isFinite(price))throw Error('출고 단가를 확인하세요.');
-  groups.get(key).detail.push({...fields(row,details),...identity,remarkDc:row.REMARK_DC_D||'',dspUm:price,isuNb:'',isuSq:'',
+  groups.get(key).detail.push({...fields(row,details),...identity,exchCd:'KRW',exchRt:Number(row.EXCH_RT)||1,remarkDc:row.REMARK_DC_D||'',dspUm:price,isuNb:'',isuSq:'',
    isuUm:Number(row.ISU_UM || Number(row.ISUG_AM||0)/Number(row.SO_QT)),unitchngNb:Number(row.ISU_QT)/Number(row.SO_QT),lotFg:row.LOT_NB?'1':'0',useYn:'1',expireYn:'1',appFg:'0',gridFg:'detail',dmlFg:'I'});
  }
  return [...groups.values()];

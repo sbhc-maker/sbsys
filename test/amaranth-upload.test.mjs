@@ -25,6 +25,9 @@ test('ERP login gate, warehouse LOT lookup, and generated shipment mapping',asyn
   assert.equal(body.detail[0].unitchngNb,2);
   assert.equal(body.detail[0].isuhAm,110);
   assert.equal(body.detail[0].remarkDc,'mock');
+  assert.equal(body.detail[0].exchCd,'KRW');
+  assert.equal(body.detail[0].exchRt,1);
+  assert.equal(body.detail[0].dspUm,50);
   return Response.json({resultCode:0,resultData:{keyNb:'MOCK01'}});
  });
  await assert.rejects(erpLogin('mock','mock',' '),/사원번호/);
@@ -32,6 +35,7 @@ test('ERP login gate, warehouse LOT lookup, and generated shipment mapping',asyn
  const lots=await readAmaranthLots(session,{warehouse:'7000'});
  assert.equal(parseInventory([['창고코드','장소코드','품번','LOT No','기말재고'],...lots.map(r=>[r.whCd,r.lcCd,r.itemCd,r.lotNb,r.jegoQt])]).rows[0].closing,4);
  const batches=buildAmaranthBatches([row,{...row,TR_CD:'760'},{...row,SO_QT:-2}],session);
+ assert.equal(buildAmaranthBatches([{...row,UMVAT_FG:'1'}],session)[0].detail[0].dspUm,55);
  assert.equal(batches.length,2);
  await assert.rejects(checkAmaranthStock(session,batches),/재고가 부족/);
  await checkAmaranthStock(session,[batches[0]]);
