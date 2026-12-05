@@ -16,7 +16,7 @@ export function createServer({request=fetch,settings:settingsOptions={}}={}){con
  }
  return http.createServer(async(req,res)=>{
  const disconnected=new AbortController();res.once('close',()=>{if(!res.writableEnded)disconnected.abort();});
- const send=(status,body,type='application/json')=>{if(res.destroyed)return;res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'"});res.end(body)};
+ const send=(status,body,type='application/json')=>{if(res.destroyed)return;res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://gw.sungbopet.com; img-src 'self' data:; frame-ancestors 'none'"});res.end(body)};
  try{
  const url=new URL(req.url,'http://localhost');
  if(await settings.handle(req,res,url,send))return;

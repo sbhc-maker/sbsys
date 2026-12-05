@@ -1,3 +1,4 @@
+import {attachAmaranthUpload} from './amaranth-upload-ui.js';
 import {settingsStorage as localStorage,sharedSettings} from './shared-settings.js';
 import {startElapsedTime} from './elapsed-time.js';
 import {threeWayErpChecks} from './erp-checks.js';
@@ -18,7 +19,7 @@ const messages=(errors=[],warnings=[])=>errors.map(message=>`<p class="erp-error
 export function initializeErp({getRows,getVendor,getRange,today,notice,fetchApi,getCatalogData=null,checkMarketplace=null,getNaverSettlement=()=>null}){
  let catalog=read('sb-erp-catalog-v1',SEED_CATALOG),inventory=read('sb-erp-inventory-v1',{rows:SEED_INVENTORY,asOf:'',source:'초기 파일 또는 클립보드 가져오기 필요',updatedAt:''}),rocket=read('sb-erp-rocket-v1',null),stagedInventory=null,stagedCatalog=null,stagedSheets=[],result=null,resultKey='',inventoryRevision=0,rangeInitialized=false,lastInventory=null;
  if(!Array.isArray(catalog)||!catalog.length)catalog=SEED_CATALOG;if(!Array.isArray(inventory?.rows))inventory={rows:SEED_INVENTORY,asOf:'',source:'초기 파일 또는 클립보드 가져오기 필요'};
- function invalidate(){$('erp-market-revenue-status').textContent='';document.dispatchEvent(new Event('sb-erp-invalidated'));renderReconciliation();result=null;resultKey='';$('erp-download').disabled=true;$('erp-status').textContent='';$('erp-errors').innerHTML='';}
+ function invalidate(){$('erp-market-revenue-status').textContent='';document.dispatchEvent(new Event('sb-erp-invalidated'));renderReconciliation();result=null;resultKey='';$('erp-download').disabled=true;$('erp-amaranth-upload').disabled=true;$('erp-status').textContent='';$('erp-errors').innerHTML='';}
  function renderReconciliation(checks){const value=n=>n==null?'—':fmt(n);$('erp-reconciliation').innerHTML=`<div class="table-wrap"><table class="reconciliation-table"><colgroup><col style="width:16%"><col style="width:17%"><col style="width:17%"><col style="width:17%"><col style="width:14%"><col style="width:19%"></colgroup><thead><tr><th>플랫폼</th><th class="numeric" title="주문 원본 매출">원본</th><th class="numeric" title="ERP 업로드 양식 합계액">ERP 양식</th><th class="numeric" title="구매확정 또는 정산 금액">기준 금액</th><th class="numeric" title="양식과 기준 금액의 차이">차이</th><th>상태</th></tr></thead><tbody>${(checks||['마켓플레이스','로켓그로스','네이버'].map(platform=>({platform,status:'미검수'}))).map(row=>`<tr><td title="${esc(row.platform)}">${esc(row.platform)}</td><td class="numeric">${value(row.original)}</td><td class="numeric">${value(row.total)}</td><td class="numeric" title="${esc(row.referenceLabel||'')}">${value(row.reference)}</td><td class="numeric" title="원본 대비 ${value(row.formOriginalDifference??row.difference)} · 기준 대비 ${value(row.formReferenceDifference)}">${value(row.formReferenceDifference??row.difference)}</td><td title="${esc(row.status+(row.reason?' · '+row.reason:''))}"><span class="erp-match ${row.blocking?'mismatch':row.status.includes('원본 차이')?'reference-difference':row.status.includes('일치')?'match':''}">${esc(row.status)}</span></td></tr>`).join('')}</tbody></table></div>`;}
 
 
@@ -31,7 +32,7 @@ export function initializeErp({getRows,getVendor,getRange,today,notice,fetchApi,
  $('inventory-read').onclick=async()=>{try{inventoryInput(await readBrowserClipboard())}catch(error){$('inventory-paste').focus();report('inventory-errors',{errors:[error.message]});notice(error.message,true)}};
  $('inventory-parse').onclick=()=>{try{inventoryInput({...matrixFromClipboard({text:$('inventory-paste').value})})}catch(error){notice(error.message,true)}};
  $('inventory-delete').onclick=()=>{lastInventory=structuredClone(inventory);persistInventory([],'사용자 삭제');$('inventory-paste').value='';$('inventory-format').textContent='저장 재고를 삭제했습니다.';$('inventory-undo').hidden=false;};
- $('inventory-undo').onclick=()=>{if(lastInventory){persistInventory(lastInventory.rows,'삭제 되돌리기');$('inventory-format').textContent='삭제 이전 재고를 복원하고 자동 저장했습니다.';lastInventory=null;$('inventory-undo').hidden=true;}};
+ $('inventory-undo').onclick=()=>{if(lastInventory){persistInventory([...lastInventory.rows,...(lastInventory.returnLots||[])],'재고 변경 되돌리기');$('inventory-format').textContent='삭제 이전 재고를 복원하고 자동 저장했습니다.';lastInventory=null;$('inventory-undo').hidden=true;}};
  $('inventory-search').oninput=renderInventory;
  $('catalog-search').oninput=renderCatalog;
  $('catalog-paste').addEventListener('paste',event=>{event.preventDefault();try{const data=clipboardEventData(event);stagedCatalog=parseCatalog(data.matrix);report('catalog-errors',stagedCatalog);$('catalog-save').disabled=!!stagedCatalog.errors.length||!stagedCatalog.rows.length;$('catalog-paste').value=`${data.format}: ${stagedCatalog.rows.length}행 인식`}catch(error){report('catalog-errors',{errors:[error.message]});$('catalog-save').disabled=true}});
@@ -56,7 +57,7 @@ export function initializeErp({getRows,getVendor,getRange,today,notice,fetchApi,
  $('erp-settings').oninput=invalidate;
  $('erp-generate').onclick=async()=>{
   if(workRunning)return;beginWork('ERP 데이터 준비 중…');let completed=false;
-  $('erp-generate').disabled=true;$('erp-download').disabled=true;result=null;resultKey='';
+  $('erp-generate').disabled=true;$('erp-download').disabled=true;$('erp-amaranth-upload').disabled=true;result=null;resultKey='';
   try{
    if(getCatalogData)catalog=getCatalogData().coupang;
    const options=settings();
@@ -88,12 +89,32 @@ export function initializeErp({getRows,getVendor,getRange,today,notice,fetchApi,
    $('erp-errors').innerHTML=messages(built.errors,built.warnings);
    $('erp-status').textContent=`입력 ${source.selected.length}행 → LOT 배부 ${built.rows.length}행 · 오류 ${built.errors.length}건 · 수량 ${fmt(built.rows.reduce((s,r)=>s+r.SO_QT,0))} · 합계액 ${fmt(built.rows.reduce((s,r)=>s+r.ISUH_AM,0))}원`;
    $('erp-download').disabled=!built.valid;
+   $('erp-amaranth-upload').disabled=!built.valid;
    $('erp-preview').innerHTML=table(ERP_SCHEMA.map(c=>c.label),built.rows.map(r=>ERP_SCHEMA.map(c=>r[c.key])));
    $('erp-audit').innerHTML=table(['채널','세트 원품번','배부 순번','출고일자','배부 기준일','옵션ID','주문번호','품번','품명','브랜드','프로젝트코드','프로젝트','본품여부','가중치','주문수량','배부수량','LOT','금액','수량 근거','출고 구분'],built.audit.map(r=>[r.platform,r.bundleParentCode||'',r.allocationSequence,r.issueDate,r.allocationDate,r.optionId,r.orderId,r.itemCode,r.itemName,r.brand,r.projectCode,r.project,r.mainProduct,r.weight,r.orderQuantity,r.quantity,r.lot,r.revenue,r.quantitySource,r.kind==='return'?'취소 입고':r.kind==='shipping'?'배송비':'출고']));
    completed=built.valid;
    if(!built.valid)notice('ERP 생성 오류를 확인하세요. 오류가 있으면 엑셀로 내보내지 않습니다.',true);
   }catch(error){invalidate();$('erp-errors').innerHTML=messages([error.message]);notice(error.message,true)}finally{finishWork(completed,completed?'ERP 생성 · 매출 검수 완료':'ERP 처리 중단 · 오류/검수 내역을 확인하세요.');}
  };
+ attachAmaranthUpload($('erp-amaranth-upload'),()=>{
+  if(!result?.valid||resultKey!==signature()||workRunning)throw Error('검수된 ERP 업로드 데이터를 다시 생성하세요.');
+  return result.rows;
+ },notice,$('inventory-erp'),()=>{
+  const warehouse=settings().warehouse;
+  if(!/^[A-Za-z0-9]{1,4}$/.test(warehouse)||workRunning)throw Error('ERP 생성 조건의 창고코드를 확인하세요.');
+  return warehouse;
+ },(rows,warehouse)=>{
+  if(workRunning)throw Error('ERP 생성이 완료된 뒤 다시 조회하세요.');
+  const parsed=parseInventory([['창고코드','창고','장소코드','장소','품번','품명','LOT No','기말재고'],
+    ...rows.map(row=>[row.whCd,row.whNm,row.lcCd,row.lcNm,row.itemCd,row.itemNm,row.lotNb,row.jegoQt])]);
+  if(parsed.errors.length||!parsed.rows.length)throw Error(parsed.errors[0]||'ERP LOT 재고 결과가 비어 있습니다. 기존 재고는 유지됩니다.');
+  const before=structuredClone(inventory);
+  const others=[...before.rows,...(before.returnLots||[])].filter(row=>row.warehouse!==warehouse);
+  persistInventory([...others,...parsed.rows],'ERP 현재고현황(LOT)');
+  lastInventory=before;$('inventory-undo').hidden=false;
+  $('inventory-format').textContent='ERP 창고 '+warehouse+' · '+parsed.rows.length+'개 LOT 저장 완료';
+  notice('ERP 현재고현황(LOT)을 가져왔습니다.');
+ });
  $('erp-download').onclick=async()=>{try{if(!result?.valid||resultKey!==signature())throw Error('조회 데이터나 설정이 변경되었습니다. 업로드 데이터를 다시 생성하세요.');$('erp-download').disabled=true;const ExcelJS=await excel(),book=await createErpWorkbook(ExcelJS,result.rows),bytes=await book.xlsx.writeBuffer(),blob=new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`ERP_쿠팡출고_${settings().from.replaceAll('-','')}_${settings().to.replaceAll('-','')}.xlsx`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);notice('ERP 엑셀을 생성했습니다. 1행 한글명·2행 영문코드·3행 타입 설명, 4행부터 데이터입니다. 원본 재고는 유지됩니다.');}catch(error){notice(error.message,true)}finally{$('erp-download').disabled=!result?.valid}};
  $('erp-load').onclick=async()=>{if(workRunning)return;const status=$('erp-load-status'),options=settings();let completed=false;beginWork('선택 기간 API 조회 준비 중…');try{status.className='hint';status.textContent=`${options.from} ~ ${options.to} · API 주문 불러오는 중…`;await fetchApi({...options,refreshSettlement:true,onProgress:updateWork});invalidate();completed=true;status.className='success';status.textContent=`불러오기 완료 · ${options.from} ~ ${options.to} · ${[options.naver?'네이버 주문+정산':'',options.market?'마켓플레이스':'',options.rocket&&options.mode==='api'?'로켓그로스':''].filter(Boolean).join(' / ')||'선택한 API 채널 없음'} · ${new Date().toLocaleTimeString('ko-KR')} · 업로드 데이터를 생성하세요.`;notice('선택 기간의 API 주문을 불러왔습니다. 업로드 데이터를 생성하세요.')}catch(error){status.className='error';status.textContent='불러오기 실패 · '+error.message;$('erp-errors').innerHTML=messages([error.message]);notice(error.message,true)}finally{finishWork(completed,completed?'선택 기간 데이터 불러오기 완료':'조회 중단 · 오류 내역을 확인하세요.');$('erp-download').disabled=!result?.valid||resultKey!==signature();}};
 
