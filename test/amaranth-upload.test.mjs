@@ -45,3 +45,9 @@ test('ERP login gate, warehouse LOT lookup, and generated shipment mapping',asyn
  quantity=0;
  assert.equal((await readAmaranthLots(session,{warehouse:'7000'}))[0].jegoQt,0);
 });
+
+test('ERP 출고등록 거절 메시지(msg)를 사용자에게 보여 준다',async()=>{
+ const {shipmentErrorDetail}=await import('../public/amaranth-upload.js');
+ assert.equal(shipmentErrorDetail('{"msg":"동일한 출고 구분만 추가할 수 있습니다.","msgId":"ER000009669","multiLang":true}'),'동일한 출고 구분만 추가할 수 있습니다.');
+ assert.equal(shipmentErrorDetail('{"errorType":"backend","callStack":"x","errorMessage":"Column \'EMP_CD\' cannot be null","tId":"c19ec05f7285949caf83c01e3d34cd77"}'),'필수 ERP 필드 EMP_CD 누락 · 추적 ID c19ec05f7285949caf83c01e3d34cd77');
+});

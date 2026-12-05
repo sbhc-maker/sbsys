@@ -174,10 +174,10 @@ export function shipmentErrorDetail(value){
   try{detail=JSON.parse(detail);}catch{break;}
  }
  const diagnostic=detail&&typeof detail==='object'?detail:null;
- const message=String(diagnostic?.errorMessage??diagnostic?.message??(typeof detail==='string'?detail:'')).trim();
+ const message=String(diagnostic?.errorMessage??diagnostic?.message??diagnostic?.msg??(typeof detail==='string'?detail:'')).trim();
  const column=/column\s+['"]([A-Z][A-Z0-9_]{0,39})['"]\s+(?:cannot be null|does not have a default value|doesn't have a default value)/i.exec(message);
  const trace=typeof diagnostic?.tId==='string'&&/^[a-f0-9]{16,64}$/i.test(diagnostic.tId)?'추적 ID '+diagnostic.tId:'';
  const reason=column?'필수 ERP 필드 '+column[1].toUpperCase()+' 누락':
-  !diagnostic&&message.length<=200&&!/[<>\r\n{}]/.test(message)&&!/(callStack|mapperId|authorization|bearer|password)/i.test(message)?message:'';
+  (!diagnostic||typeof diagnostic.msg==='string'&&!diagnostic.callStack)&&message.length<=200&&!/[<>\r\n{}]/.test(message)&&!/(callStack|mapperId|authorization|bearer|password)/i.test(message)?message:'';
  return [reason,trace].filter(Boolean).join(' · ');
 }
