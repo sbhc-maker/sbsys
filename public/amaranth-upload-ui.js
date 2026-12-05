@@ -7,20 +7,34 @@ export function attachAmaranthUpload(button,getRows,notice,inventoryButton,getWa
  const form=dialog.querySelector('form'),error=form.querySelector('[role=alert]'),login=form.querySelector('[type=submit]');
  form.querySelector('[type=button]').onclick=()=>dialog.close();
  const connection=document.getElementById('amaranth-login'),status=document.getElementById('amaranth-status');
- let session;
+ // 로그인 유지: 아마란스 세션(토큰·서명키·사원/부서 코드)만 이 브라우저 localStorage에 보관한다. 비밀번호는 저장하지 않는다.
+ // 아마란스가 세션을 만료(401)시키거나 로그아웃을 누르면 지운다.
+ const sessionKey='sbsys-amaranth-session-v1';
+ function loadSession(){
+  try{const value=JSON.parse(localStorage.getItem(sessionKey)||'null');
+   return value&&typeof value.token==='string'&&typeof value.signKey==='string'&&typeof value.empCd==='string'?value:undefined;}catch{return undefined;}
+ }
+ function setSession(value){
+  session=value;
+  try{if(value)localStorage.setItem(sessionKey,JSON.stringify(value));else localStorage.removeItem(sessionKey);}catch{}
+  showConnection();
+ }
+ let session=loadSession();
  function showConnection(){
   status.textContent=session?'ERP 로그인됨':'ERP 미로그인';
   status.dataset.connected=String(Boolean(session));
   connection.textContent=session?'ERP 로그아웃':'아마란스 로그인';
  }
  connection.onclick=()=>{
-  if(session){session=undefined;showConnection();return;}
+  if(session){setSession(undefined);return;}
   error.textContent='';dialog.showModal();
  };
  function requireSession(action){
   if(!session){notice('상단 오른쪽에서 아마란스에 먼저 로그인하세요.',true);return;}
   void action();
  }
+ showConnection();
+ if(session)form.elements.employee.value=session.empCd;
  inventoryButton.onclick=()=>requireSession(updateInventory);
  button.onclick=()=>requireSession(upload);
  form.onsubmit=async event=>{
@@ -30,9 +44,8 @@ export function attachAmaranthUpload(button,getRows,notice,inventoryButton,getWa
   const fields=new FormData(form);
   form.elements.password.value='';
   try{
-   session=await erpLogin(String(fields.get('id')).trim(),String(fields.get('password')),String(fields.get('employee')));
+   setSession(await erpLogin(String(fields.get('id')).trim(),String(fields.get('password')),String(fields.get('employee'))));
    dialog.close();
-   showConnection();
   }catch(cause){error.textContent=cause.message;}
   finally{login.disabled=false;}
  };
@@ -43,7 +56,7 @@ export function attachAmaranthUpload(button,getRows,notice,inventoryButton,getWa
    const warehouse=getWarehouse();
    const rows=await readAmaranthLots(session,{warehouse});
    applyInventory(rows,warehouse);
-  }catch(cause){if(cause instanceof AmaranthSessionExpired){session=undefined;showConnection();}notice(cause.message,true);}
+  }catch(cause){if(cause instanceof AmaranthSessionExpired){setSession(undefined);}notice(cause.message,true);}
   finally{inventoryButton.disabled=false;connection.disabled=false;}
  }
  async function upload(){
@@ -61,7 +74,7 @@ export function attachAmaranthUpload(button,getRows,notice,inventoryButton,getWa
    await navigator.locks.request('sbsys-amaranth-upload',async()=>{
     const pending=[];
     for(const batch of batches){
-     const withoutEmployee=({empCd,deptCd,divCd,...row})=>row;
+     const withoutEmployee=({empCd,deptCd,divCd,insertId,...row})=>row;
      const keyData=[batch.header.map(withoutEmployee),batch.detail.map(row=>JSON.stringify(withoutEmployee(row))).sort()];
      const bytes=new TextEncoder().encode(JSON.stringify(keyData));
      const digest=await crypto.subtle.digest('SHA-256',bytes);
@@ -82,7 +95,7 @@ export function attachAmaranthUpload(button,getRows,notice,inventoryButton,getWa
     }
     notice('ERP 출고등록 완료 · '+numbers.join(', '));
    });
-  }catch(cause){if(cause instanceof AmaranthSessionExpired){session=undefined;showConnection();}notice((numbers.length?'등록 완료 '+numbers.join(', ')+' · ':'')+cause.message,true);}
+  }catch(cause){if(cause instanceof AmaranthSessionExpired){setSession(undefined);}notice((numbers.length?'등록 완료 '+numbers.join(', ')+' · ':'')+cause.message,true);}
   finally{connection.disabled=false;try{getRows();button.disabled=false;}catch{button.disabled=true;}}
  }
 }
